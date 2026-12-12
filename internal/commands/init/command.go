@@ -317,7 +317,8 @@ RATE_LIMIT_CONTACT_REQUESTS=5
 RATE_LIMIT_CONTACT_WINDOW=3600s
 
 # CORS Configuration
-CORS_ALLOWED_ORIGINS=%s
+# Unset: no cross-origin access. Development also allows localhost:3000 and :3001.
+# CORS_ALLOWED_ORIGINS=
 CORS_ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS
 CORS_ALLOWED_HEADERS=Origin,Content-Type,Accept,Authorization
 
@@ -355,7 +356,6 @@ ADMIN_PASSWORD=
 		config.Description,
 		config.Author,
 		config.Email,
-		baseURL,
 		config.Domain,
 		config.Email,
 	)

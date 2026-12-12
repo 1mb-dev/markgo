@@ -22,6 +22,10 @@ GOBIN=$(shell $(GOCMD) env GOBIN)
 GOLANGCI_VERSION=$(shell sed -n 's/.*golangci-lint-version:[[:space:]]*"\(v[0-9][0-9.]*\)".*/\1/p' .github/workflows/ci.yml)
 TOOLS_DIR=.tools
 GOLINT=$(TOOLS_DIR)/golangci-lint-$(GOLANGCI_VERSION)
+# The pin cannot read export data from a Go newer than it supports ("export data version
+# N is greater than maximum supported"), so lint runs on the go.mod toolchain, the same
+# minor CI lints on, whatever Go is installed locally.
+LINT_TOOLCHAIN=go$(shell $(GOCMD) list -m -f '{{.GoVersion}}')
 
 # Build flags
 VERSION=$(shell git describe --tags --always --dirty 2>/dev/null || echo "v2.0.0")
@@ -97,8 +101,8 @@ fmt: ## Format code with gofmt
 	@echo "✓ Code formatted"
 
 lint: $(GOLINT) ## Run linter (golangci-lint, version pinned to CI)
-	@echo "Running linter ($(GOLANGCI_VERSION))..."
-	@$(GOLINT) run
+	@echo "Running linter ($(GOLANGCI_VERSION), $(LINT_TOOLCHAIN))..."
+	@GOTOOLCHAIN=$(LINT_TOOLCHAIN) $(GOLINT) run
 	@echo "✓ Lint complete"
 
 $(GOLINT):

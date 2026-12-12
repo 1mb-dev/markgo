@@ -12,6 +12,9 @@ updates:
       time: "09:00"
       timezone: "UTC"
     open-pull-requests-limit: 5
+    # The default raises direct modules only; x/net and x/crypto are indirect here.
+    allow:
+      - dependency-type: "all"
     labels:
       - "dependencies"
       - "go"

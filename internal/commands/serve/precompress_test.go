@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -196,8 +197,8 @@ func TestPrecompressedStatic_Negotiation(t *testing.T) {
 			if got := w.Header().Get("ETag"); got != tc.wantETag {
 				t.Errorf("ETag=%q want %q", got, tc.wantETag)
 			}
-			if got := w.Header().Get("Vary"); got != "Accept-Encoding" {
-				t.Errorf("Vary=%q want Accept-Encoding", got)
+			if got := w.Header().Values("Vary"); !slices.Equal(got, []string{"Accept-Encoding"}) {
+				t.Errorf("Vary=%q want [Accept-Encoding]", got)
 			}
 			if got := w.Header().Get("Cache-Control"); got != "no-cache" {
 				t.Errorf("Cache-Control=%q want no-cache", got)
@@ -257,8 +258,8 @@ func TestPrecompressedStatic_ETag304PerVariant(t *testing.T) {
 			if got := w.Header().Get("ETag"); got != tc.etag {
 				t.Errorf("304 ETag=%q want %q", got, tc.etag)
 			}
-			if got := w.Header().Get("Vary"); got != "Accept-Encoding" {
-				t.Errorf("304 Vary=%q", got)
+			if got := w.Header().Values("Vary"); !slices.Equal(got, []string{"Accept-Encoding"}) {
+				t.Errorf("304 Vary=%q want [Accept-Encoding]", got)
 			}
 		})
 	}
@@ -318,8 +319,8 @@ func TestPrecompressedStatic_FallThroughForNonTableFiles(t *testing.T) {
 		if got := w.Header().Get("ETag"); strings.HasPrefix(got, `"3.25.0`) {
 			t.Errorf("%s must not get the version ETag, got %q", p, got)
 		}
-		if got := w.Header().Get("Vary"); got == "Accept-Encoding" {
-			t.Errorf("%s must not get Vary from the precompress handler", p)
+		if got := w.Header().Values("Vary"); len(got) != 0 {
+			t.Errorf("%s must not get Vary from the precompress handler, got %q", p, got)
 		}
 		// Fall-through keeps the global SmartCacheHeaders value (not overridden).
 		if got := w.Header().Get("Cache-Control"); got != "public, max-age=3600" {

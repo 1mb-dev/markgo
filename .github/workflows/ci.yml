@@ -7,6 +7,9 @@ on:
     branches: [main]
   # A Dependabot auto-merge is pushed by GITHUB_TOKEN, which starts no push run, so main is
   # unverified until the next daily run. Dispatch verifies it on demand.
+  #
+  # A scheduled run that goes red with no code change means a new advisory: refresh
+  # (bump deps and toolchain, tag a patch).
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
@@ -19,6 +22,8 @@ jobs:
     uses: 1mb-dev/.github/.github/workflows/ci-go.yml@main
     with:
       build-binary: "./cmd/markgo"
+      # make lint reads this pin.
+      golangci-lint-version: "v2.11.4"
 
   # The image is a shipped artifact that nothing else builds — the Go jobs above compile
   # the binary, not the container. A broken HEALTHCHECK sat in main undetected because no
@@ -56,3 +61,19 @@ jobs:
           docker inspect --format='{{json .State.Health}}' markgo-ci
           docker logs markgo-ci
           exit 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: false
+
+      # The Security job scans source on the lint toolchain. Binary mode matches stdlib
+      # advisories against the Go the image was built with.
+      - name: Scan the shipped binary
+        run: |
+          id=$(docker create markgo:ci)
+          docker cp "$id:/markgo" ./markgo-image
+          docker rm "$id"
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck -mode=binary ./markgo-image
