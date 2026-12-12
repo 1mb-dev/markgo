@@ -311,9 +311,6 @@ BASE_URL=https://yourdomain.com
 ADMIN_USERNAME=your-admin-user
 ADMIN_PASSWORD=a-strong-unique-password
 
-# Specific CORS origins
-CORS_ALLOWED_ORIGINS=https://yourdomain.com
-
 # File logging with rotation
 LOG_LEVEL=warn
 LOG_OUTPUT=file
