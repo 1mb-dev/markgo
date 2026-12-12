@@ -37,7 +37,7 @@ func newAdminRouterEnv(t *testing.T, environment string) *gin.Engine {
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
-	router, _, _, err := setupServer(cfg, discardLogger())
+	router, _, err := setupServer(cfg, discardLogger())
 	if err != nil {
 		t.Fatalf("setupServer: %v", err)
 	}

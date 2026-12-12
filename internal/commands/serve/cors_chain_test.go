@@ -37,7 +37,7 @@ func newChainRouter(t *testing.T) *gin.Engine {
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
-	router, _, _, err := setupServer(cfg, discardLogger())
+	router, _, err := setupServer(cfg, discardLogger())
 	if err != nil {
 		t.Fatalf("setupServer: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestCORSChain_DevelopmentAddsNoOrigins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router, _, _, err := setupServer(cfg, discardLogger())
+	router, _, err := setupServer(cfg, discardLogger())
 	if err != nil {
 		t.Fatal(err)
 	}

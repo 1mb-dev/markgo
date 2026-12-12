@@ -2,8 +2,6 @@ package services
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -22,8 +20,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/1mb-dev/goflow/pkg/scheduling/scheduler"
-	"github.com/1mb-dev/goflow/pkg/scheduling/workerpool"
 	"github.com/1mb-dev/obcache-go/v2/pkg/obcache"
 	"github.com/dustin/go-humanize"
 	"github.com/microcosm-cc/bluemonday"
@@ -67,12 +63,6 @@ func init() {
 	timeZoneCache = cache
 }
 
-// CachedTemplateFunctions holds obcache-wrapped template operations
-type CachedTemplateFunctions struct {
-	RenderToString func(string, any) (string, error)
-	ParseTemplate  func(string, string) (*template.Template, error)
-}
-
 // TemplateService provides template rendering functionality.
 type TemplateService struct {
 	templates *template.Template
@@ -80,59 +70,17 @@ type TemplateService struct {
 
 	// brandLogoSVG is the rendered header logo (embedded default or operator overlay).
 	brandLogoSVG template.HTML
-
-	// obcache integration
-	obcache         *obcache.Cache
-	cachedFunctions CachedTemplateFunctions
-
-	// goflow integration
-	scheduler scheduler.Scheduler
-	ctx       context.Context
-	cancel    context.CancelFunc
 }
 
 // NewTemplateService creates a new TemplateService instance.
 func NewTemplateService(templatesPath string, cfg *config.Config) (*TemplateService, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-
-	// Initialize obcache for template operations
-	cacheConfig := obcache.NewDefaultConfig()
-	cacheConfig.MaxEntries = 500              // Templates are smaller, fewer entries needed
-	cacheConfig.DefaultTTL = 30 * time.Minute // Templates change less frequently
-
-	obcacheInstance, err := obcache.New(cacheConfig)
-	if err != nil {
-		slog.Warn("Template cache init failed, rendering will be slower", "error", err)
-		cancel()
-	}
-
-	// Initialize goflow scheduler for template maintenance
-	goflowScheduler := scheduler.New()
-	if err := goflowScheduler.Start(); err != nil {
-		slog.Warn("Template scheduler failed to start, cache cleanup won't run", "error", err)
-	}
-
-	service := &TemplateService{
-		config:    cfg,
-		obcache:   obcacheInstance,
-		scheduler: goflowScheduler,
-		ctx:       ctx,
-		cancel:    cancel,
-	}
-
-	// Initialize cached functions
-	service.initializeCachedFunctions()
-
-	// Setup background maintenance
-	service.setupTemplateMaintenance()
+	service := &TemplateService{config: cfg}
 
 	if err := service.loadBrandLogo(cfg.StaticPath); err != nil {
-		cancel()
 		return nil, err
 	}
 
 	if err := service.loadTemplates(templatesPath); err != nil {
-		cancel()
 		return nil, err
 	}
 
@@ -381,13 +329,11 @@ func (t *TemplateService) Render(w io.Writer, templateName string, data any) err
 
 // RenderToString renders a template and returns the result as a string.
 func (t *TemplateService) RenderToString(templateName string, data any) (string, error) {
-	// Use cached function if available
-	if t.cachedFunctions.RenderToString != nil {
-		return t.cachedFunctions.RenderToString(templateName, data)
+	var buf bytes.Buffer
+	if err := t.Render(&buf, templateName, data); err != nil {
+		return "", err
 	}
-
-	// Fallback to uncached version
-	return t.renderToStringUncached(templateName, data)
+	return buf.String(), nil
 }
 
 // HasTemplate checks if a template with the given name exists.
@@ -415,89 +361,12 @@ func (t *TemplateService) ListTemplates() []string {
 
 // Reload reloads all templates from the specified path.
 func (t *TemplateService) Reload(templatesPath string) error {
-	// Clear cache before reloading
-	if t.obcache != nil {
-		if err := t.obcache.Clear(); err != nil {
-			slog.Warn("Failed to clear template cache during reload", "error", err)
-		}
-	}
 	return t.loadTemplates(templatesPath)
 }
 
 // GetTemplate returns the internal template for Gin integration
 func (t *TemplateService) GetTemplate() *template.Template {
 	return t.templates
-}
-
-// initializeCachedFunctions initializes obcache-wrapped template functions
-func (t *TemplateService) initializeCachedFunctions() {
-	if t.obcache == nil {
-		return
-	}
-
-	// Wrap template rendering with obcache
-	t.cachedFunctions.RenderToString = obcache.Wrap(
-		t.obcache,
-		t.renderToStringUncached,
-		obcache.WithKeyFunc(func(args []any) string {
-			if len(args) >= 2 {
-				if templateName, ok := args[0].(string); ok {
-					// Create hash of data for cache key
-					hash := sha256.Sum256([]byte(fmt.Sprintf("%v", args[1])))
-					dataHash := fmt.Sprintf("%x", hash[:8])
-					return fmt.Sprintf("render:%s:%s", templateName, dataHash)
-				}
-			}
-			return "render:default"
-		}),
-		obcache.WithTTL(15*time.Minute),
-	)
-}
-
-// setupTemplateMaintenance sets up background maintenance using goflow
-func (t *TemplateService) setupTemplateMaintenance() {
-	if t.scheduler == nil {
-		return
-	}
-
-	// Template cache cleanup every hour
-	cleanupTask := workerpool.TaskFunc(func(_ context.Context) error {
-		if t.obcache != nil {
-			t.obcache.Cleanup()
-		}
-		return nil
-	})
-
-	// Schedule cleanup using proper cron format (6 fields: second, minute, hour, day, month, weekday)
-	if err := t.scheduler.ScheduleCron("template-cache-cleanup", "0 0 * * * *", cleanupTask); err != nil {
-		slog.Warn("Failed to schedule template cache cleanup", "error", err)
-	}
-}
-
-// renderToStringUncached renders template without caching
-func (t *TemplateService) renderToStringUncached(templateName string, data any) (string, error) {
-	var buf bytes.Buffer
-	if err := t.Render(&buf, templateName, data); err != nil {
-		return "", err
-	}
-	return buf.String(), nil
-}
-
-// Shutdown gracefully shuts down the template service
-func (t *TemplateService) Shutdown() {
-	if t.cancel != nil {
-		t.cancel()
-	}
-
-	if t.scheduler != nil {
-		t.scheduler.Stop()
-	}
-
-	if t.obcache != nil {
-		if err := t.obcache.Close(); err != nil {
-			slog.Warn("Failed to close template cache during shutdown", "error", err)
-		}
-	}
 }
 
 // GetTemplateFuncMap returns the stateless template function map for reuse in

@@ -30,7 +30,7 @@ func newDevRouter(t *testing.T, admin bool) (*gin.Engine, *middleware.SessionSto
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
-	router, _, store, err := setupServer(cfg, discardLogger())
+	router, store, err := setupServer(cfg, discardLogger())
 	if err != nil {
 		t.Fatalf("setupServer: %v", err)
 	}

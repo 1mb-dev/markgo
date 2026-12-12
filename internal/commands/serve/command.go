@@ -62,7 +62,6 @@ func Run(args []string) {
 
 	var logger *slog.Logger
 	var server *http.Server
-	var templateService *services.TemplateService
 
 	// Cleanup function for graceful shutdown
 	cleanup := func() {
@@ -111,7 +110,7 @@ func Run(args []string) {
 	// Initialize services and configure router
 	var router *gin.Engine
 	var sessionStore *middleware.SessionStore
-	router, templateService, sessionStore, err = setupServer(cfg, logger)
+	router, sessionStore, err = setupServer(cfg, logger)
 	if err != nil {
 		apperrors.HandleCLIError(
 			apperrors.NewCLIError("server setup", "Failed to set up server", err, 1),
@@ -156,11 +155,6 @@ func Run(args []string) {
 
 	cleanups := []func(){
 		func() {
-			if templateService != nil {
-				templateService.Shutdown()
-			}
-		},
-		func() {
 			if sessionStore != nil {
 				sessionStore.Shutdown()
 			}
@@ -200,11 +194,11 @@ func gracefulShutdown(
 	return err
 }
 
-func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *services.TemplateService, *middleware.SessionStore, error) {
+func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *middleware.SessionStore, error) {
 	// Initialize services
 	articleService, err := services.NewArticleService(cfg.ArticlesPath, cfg.Upload.Path, logger)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("article service: %w", err)
+		return nil, nil, fmt.Errorf("article service: %w", err)
 	}
 
 	go runOrphanSweep(cfg, articleService, logger)
@@ -249,17 +243,17 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 	// TRUSTED_PROXIES, and the ProxyTrustWarning detector below catches them.
 	trustedProxies := middleware.EffectiveTrustedProxies(cfg.TrustedProxies)
 	if err = router.SetTrustedProxies(trustedProxies); err != nil {
-		return nil, nil, nil, fmt.Errorf("set trusted proxies: %w", err)
+		return nil, nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 
 	// Initialize template service
 	templateService, err := services.NewTemplateService(cfg.TemplatesPath, cfg)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("template service: %w", err)
+		return nil, nil, fmt.Errorf("template service: %w", err)
 	}
 
 	if err := setupTemplates(router, templateService); err != nil {
-		return nil, nil, nil, fmt.Errorf("template setup: %w", err)
+		return nil, nil, fmt.Errorf("template setup: %w", err)
 	}
 
 	// Log rate limiting configuration, including the client-IP keying posture so
@@ -342,7 +336,7 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 	router.Use(middleware.SessionAware(sessionStore))
 
 	setupRoutes(router, h, sessionStore, secureCookie, cfg, logger)
-	return router, templateService, sessionStore, nil
+	return router, sessionStore, nil
 }
 
 func configureGinMode(cfg *config.Config, logger *slog.Logger) {
