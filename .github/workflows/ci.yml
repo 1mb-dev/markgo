@@ -69,7 +69,7 @@ jobs:
           cache: false
 
       # The Security job scans source on the lint toolchain. Binary mode matches stdlib
-      # advisories against the Go the image was actually built with.
+      # advisories against the Go the image was built with.
       - name: Scan the shipped binary
         run: |
           id=$(docker create markgo:ci)

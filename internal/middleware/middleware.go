@@ -123,9 +123,9 @@ func CORS(allowedOrigins []string, isDevelopment bool) gin.HandlerFunc {
 		origin := c.Request.Header.Get("Origin")
 		h := c.Writer.Header()
 
-		// Every response varies on Origin, allowed or not, so a shared cache never
-		// replays one origin's answer to another. Add, never Set: downstream
-		// handlers add their own Vary values to the same header.
+		// Vary: Origin goes on every response this middleware sees, allowed origin or
+		// not. Add, never Set: downstream handlers add their own Vary values to the
+		// same header.
 		h.Add("Vary", "Origin")
 
 		// Only allow explicitly configured origins (exact match - no substring)
