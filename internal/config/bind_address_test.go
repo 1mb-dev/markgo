@@ -8,8 +8,10 @@ import (
 )
 
 func TestLoad_BindAddress(t *testing.T) {
+	articles := t.TempDir()
 	for _, ok := range []string{"", "127.0.0.1", "::1", "10.0.0.5", "0.0.0.0"} {
 		clearEnvVars()
+		t.Setenv("ARTICLES_PATH", articles)
 		t.Setenv("BIND_ADDRESS", ok)
 		cfg, err := Load()
 		require.NoError(t, err, ok)
@@ -17,6 +19,7 @@ func TestLoad_BindAddress(t *testing.T) {
 	}
 	for _, bad := range []string{"localhost", "example.com", "127.0.0.1:3000", "[::1]"} {
 		clearEnvVars()
+		t.Setenv("ARTICLES_PATH", articles)
 		t.Setenv("BIND_ADDRESS", bad)
 		_, err := Load()
 		assert.Error(t, err, bad)

@@ -14,6 +14,7 @@ func TestLoad_NormalizesCORSOrigins(t *testing.T) {
 	clearEnvVars()
 	defer clearEnvVars()
 
+	t.Setenv("ARTICLES_PATH", t.TempDir())
 	t.Setenv("CORS_ALLOWED_ORIGINS", "https://A.Example/, http://b.example:80,https://c.example:443,https://d.example:8443")
 	cfg, err := Load()
 	require.NoError(t, err)
