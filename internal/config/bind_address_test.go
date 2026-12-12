@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,7 +23,8 @@ func TestLoad_BindAddress(t *testing.T) {
 		t.Setenv("ARTICLES_PATH", articles)
 		t.Setenv("BIND_ADDRESS", bad)
 		_, err := Load()
-		assert.Error(t, err, bad)
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), strconv.Quote(bad), "the error names the value")
 	}
 	clearEnvVars()
 }

@@ -574,6 +574,7 @@ func TestLoad_TrustedProxies(t *testing.T) {
 
 		_, err := Load()
 		require.Error(t, err)
+		assert.Contains(t, err.Error(), `"garbage"`, "the error names the entry")
 	})
 }
 

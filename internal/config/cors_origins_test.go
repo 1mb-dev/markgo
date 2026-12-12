@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,7 +41,8 @@ func TestLoad_RejectsCORSOriginsThatCannotMatch(t *testing.T) {
 			defer clearEnvVars()
 			t.Setenv("CORS_ALLOWED_ORIGINS", "https://ok.example,"+bad)
 			_, err := Load()
-			assert.Error(t, err, bad)
+			require.Error(t, err, bad)
+			assert.Contains(t, err.Error(), strconv.Quote(bad), "the error names the entry")
 		})
 	}
 }

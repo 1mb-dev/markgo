@@ -262,14 +262,14 @@ func Load() (*Config, error) {
 	trustedProxies, err := parseTrustedProxies(trustedProxiesRaw)
 	if err != nil {
 		return nil, apperrors.NewConfigError("trusted_proxies", trustedProxiesRaw,
-			"Invalid TRUSTED_PROXIES (expect comma-separated CIDRs and/or bare IPs)", err)
+			fmt.Sprintf("Invalid TRUSTED_PROXIES: %v (expect comma-separated CIDRs and/or bare IPs)", err), err)
 	}
 
 	corsOriginsRaw := getEnv("CORS_ALLOWED_ORIGINS", "")
 	corsOrigins, err := parseOrigins(corsOriginsRaw)
 	if err != nil {
 		return nil, apperrors.NewConfigError("cors_allowed_origins", corsOriginsRaw,
-			"Invalid CORS_ALLOWED_ORIGINS (expect comma-separated scheme://host[:port])", err)
+			fmt.Sprintf("Invalid CORS_ALLOWED_ORIGINS: %v (expect comma-separated scheme://host[:port])", err), err)
 	}
 
 	// FONT_PRELOAD_URL honors an explicit empty value (the documented way to
@@ -651,7 +651,8 @@ func (c *Config) validateBasic() error {
 
 	if c.BindAddress != "" && net.ParseIP(c.BindAddress) == nil {
 		return apperrors.NewConfigError("bind_address", c.BindAddress,
-			"BIND_ADDRESS must be an IP such as 127.0.0.1 or ::1; unset listens on all interfaces", apperrors.ErrConfigValidation)
+			fmt.Sprintf("BIND_ADDRESS %q must be an IP such as 127.0.0.1 or ::1; unset listens on all interfaces", c.BindAddress),
+			apperrors.ErrConfigValidation)
 	}
 
 	// Validate paths exist and are accessible
