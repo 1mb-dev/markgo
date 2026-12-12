@@ -45,9 +45,24 @@ func TestSendContactMessage_DuplicateIsSentinel(t *testing.T) {
 		From: "blog@example.com", To: "owner@example.com",
 	})
 	msg := &models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"}
-	require.True(t, svc.claimMessage(svc.generateMessageHash(msg)))
+	hash := svc.generateMessageHash(msg)
+	require.NoError(t, svc.claimMessage(hash))
+	svc.markMessageSent(hash)
 
 	assert.ErrorIs(t, svc.SendContactMessage(msg), apperrors.ErrDuplicateContactMessage)
+}
+
+// A resubmit while the first send is still running must not be told it was sent:
+// that send can still fail and release its claim.
+func TestSendContactMessage_DuplicateWhileSendingIsInFlight(t *testing.T) {
+	svc := newTestEmailService(&config.EmailConfig{
+		Host: "127.0.0.1", Port: closedPort(t), Username: "u", Password: "p",
+		From: "blog@example.com", To: "owner@example.com",
+	})
+	msg := &models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"}
+	require.NoError(t, svc.claimMessage(svc.generateMessageHash(msg)))
+
+	assert.ErrorIs(t, svc.SendContactMessage(msg), apperrors.ErrContactMessageInFlight)
 }
 
 func TestClaimMessage_OneWinnerUnderConcurrency(t *testing.T) {
@@ -58,7 +73,7 @@ func TestClaimMessage_OneWinnerUnderConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if svc.claimMessage("same") {
+			if svc.claimMessage("same") == nil {
 				wins.Add(1)
 			}
 		}()

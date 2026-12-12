@@ -30,7 +30,7 @@ type EmailService struct {
 	blogTitle    string
 	logger       *slog.Logger
 	auth         smtp.Auth
-	recentEmails map[string]time.Time
+	recentEmails map[string]emailClaim
 	mutex        sync.RWMutex
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -60,7 +60,7 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 		blogTitle:    blogTitle,
 		logger:       logger,
 		auth:         auth,
-		recentEmails: make(map[string]time.Time),
+		recentEmails: make(map[string]emailClaim),
 		ctx:          ctx,
 		cancel:       cancel,
 		scheduler:    goflowScheduler,
@@ -80,12 +80,13 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 	}
 
 	msgHash := e.generateMessageHash(msg)
-	if !e.claimMessage(msgHash) {
+	if err := e.claimMessage(msgHash); err != nil {
 		e.logger.Warn("Duplicate email detected, skipping send",
 			"from", msg.Email,
 			"name", msg.Name,
-			"subject", msg.Subject)
-		return apperrors.ErrDuplicateContactMessage
+			"subject", msg.Subject,
+			"reason", err)
+		return err
 	}
 
 	subject := e.contactSubject(msg.Subject)
@@ -99,6 +100,7 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		e.releaseMessage(msgHash)
 		return err
 	}
+	e.markMessageSent(msgHash)
 
 	e.logger.Info("Contact form email sent successfully",
 		"from", msg.Email,
@@ -408,17 +410,34 @@ func (e *EmailService) generateMessageHash(msg *models.ContactMessage) string {
 	return fmt.Sprintf("%x", hash)[:16] // Use first 16 chars for brevity
 }
 
-// claimMessage reserves hash for sending and reports false when the same
-// message was claimed within the last 5 minutes. Check and mark share one lock,
+// emailClaim is one contact message's dedup entry: pending while its send runs.
+type emailClaim struct {
+	at   time.Time
+	sent bool
+}
+
+// claimMessage reserves hash for sending. Within 5 minutes of an earlier claim it
+// returns ErrContactMessageInFlight while that send is pending (it may still fail)
+// and ErrDuplicateContactMessage once it succeeded. Check and mark share one lock,
 // so two identical submissions cannot both send.
-func (e *EmailService) claimMessage(hash string) bool {
+func (e *EmailService) claimMessage(hash string) error {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
-	if sentTime, exists := e.recentEmails[hash]; exists && time.Since(sentTime) < 5*time.Minute {
-		return false
+	if prev, exists := e.recentEmails[hash]; exists && time.Since(prev.at) < 5*time.Minute {
+		if prev.sent {
+			return apperrors.ErrDuplicateContactMessage
+		}
+		return apperrors.ErrContactMessageInFlight
 	}
-	e.recentEmails[hash] = time.Now()
-	return true
+	e.recentEmails[hash] = emailClaim{at: time.Now()}
+	return nil
+}
+
+// markMessageSent records a successful send, so an identical resubmit is a duplicate.
+func (e *EmailService) markMessageSent(hash string) {
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
+	e.recentEmails[hash] = emailClaim{at: time.Now(), sent: true}
 }
 
 // releaseMessage drops a claim whose send failed, so the sender can retry.
@@ -453,8 +472,8 @@ func (e *EmailService) performCleanup() {
 	cutoff := time.Now().Add(-10 * time.Minute)
 	cleaned := 0
 
-	for hash, sentTime := range e.recentEmails {
-		if sentTime.Before(cutoff) {
+	for hash, claim := range e.recentEmails {
+		if claim.at.Before(cutoff) {
 			delete(e.recentEmails, hash)
 			cleaned++
 		}
