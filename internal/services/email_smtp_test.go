@@ -1,0 +1,119 @@
+package services
+
+import (
+	"bufio"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/1mb-dev/markgo/internal/config"
+	"github.com/1mb-dev/markgo/internal/models"
+)
+
+// fakeSMTP accepts one connection and hands it to serve.
+func fakeSMTP(t *testing.T, serve func(net.Conn)) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		serve(conn)
+	}()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func smtpTestService(port int) *EmailService {
+	svc := newTestEmailService(&config.EmailConfig{
+		Host: "127.0.0.1", Port: port, Username: "u", Password: "p",
+		From: "blog@example.com", To: "owner@example.com",
+	})
+	svc.smtpTimeout = 200 * time.Millisecond
+	return svc
+}
+
+var testContact = &models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"}
+
+func sendWithin(t *testing.T, svc *EmailService, limit time.Duration) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- svc.SendContactMessage(testContact) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(limit):
+		t.Fatalf("send still blocked after %v", limit)
+		return nil
+	}
+}
+
+func TestSendContactMessage_StalledServerTimesOut(t *testing.T) {
+	silent := fakeSMTP(t, func(c net.Conn) { _, _ = bufio.NewReader(c).ReadString(0) })
+	require.Error(t, sendWithin(t, smtpTestService(silent), 3*time.Second))
+
+	afterHello := fakeSMTP(t, func(c net.Conn) {
+		_, _ = c.Write([]byte("220 fake\r\n"))
+		_, _ = bufio.NewReader(c).ReadString(0)
+	})
+	require.Error(t, sendWithin(t, smtpTestService(afterHello), 3*time.Second))
+}
+
+func TestSendContactMessage_DeliversThroughAuth(t *testing.T) {
+	got := make(chan string, 1)
+	port := fakeSMTP(t, func(c net.Conn) {
+		r := bufio.NewReader(c)
+		reply := func(s string) { _, _ = c.Write([]byte(s + "\r\n")) }
+		reply("220 fake")
+		var data strings.Builder
+		inData := false
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if inData {
+				if line == ".\r\n" {
+					inData = false
+					got <- data.String()
+					reply("250 queued")
+					continue
+				}
+				data.WriteString(line)
+				continue
+			}
+			switch cmd := strings.ToUpper(strings.Fields(line)[0]); cmd {
+			case "EHLO":
+				reply("250-fake")
+				reply("250 AUTH PLAIN")
+			case "AUTH":
+				reply("235 ok")
+			case "MAIL", "RCPT":
+				reply("250 ok")
+			case "DATA":
+				inData = true
+				reply("354 go")
+			case "QUIT":
+				reply("221 bye")
+				return
+			default:
+				reply("502 no")
+			}
+		}
+	})
+
+	require.NoError(t, sendWithin(t, smtpTestService(port), 3*time.Second))
+	select {
+	case msg := <-got:
+		assert.Contains(t, msg, "Subject: [TestBlog] Contact Form: Hi")
+	case <-time.After(time.Second):
+		t.Fatal("server never received the message")
+	}
+}

@@ -2,10 +2,12 @@ package services
 
 import (
 	"bytes"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/smtp"
 	"strings"
 	"time"
@@ -24,7 +26,14 @@ type EmailService struct {
 	blogTitle string
 	logger    *slog.Logger
 	auth      smtp.Auth
+
+	smtpTimeout time.Duration
 }
+
+// smtpTimeout bounds the whole SMTP conversation, dial included. It must stay
+// below SERVER_WRITE_TIMEOUT (default 15s), or the visitor gets a cut connection
+// instead of the error response.
+const smtpTimeout = 10 * time.Second
 
 // NewEmailService creates a new EmailService instance. blogTitle is the
 // configured Blog.Title; it prefixes subjects so owners see their blog's
@@ -40,6 +49,8 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 		blogTitle: blogTitle,
 		logger:    logger,
 		auth:      auth,
+
+		smtpTimeout: smtpTimeout,
 	}
 }
 
@@ -88,7 +99,7 @@ func (e *EmailService) sendEmail(to, subject, body string) error {
 		"subject", subject)
 
 	// Send email
-	err = smtp.SendMail(addr, e.auth, e.config.From, []string{to}, []byte(msg))
+	err = sendMail(addr, e.config.Host, e.smtpTimeout, e.auth, e.config.From, to, []byte(msg))
 	if err != nil {
 		e.logger.Error("Failed to send email",
 			"error", err,
@@ -232,4 +243,60 @@ func (e *EmailService) generateContactEmailBody(msg *models.ContactMessage) (str
 // contactSubject formats a contact-form email subject with the blog title prefix.
 func (e *EmailService) contactSubject(msgSubject string) string {
 	return fmt.Sprintf("[%s] Contact Form: %s", e.blogTitle, msgSubject)
+}
+
+// sendMail is smtp.SendMail with one deadline over the dial and the whole
+// exchange; SendMail has none, so a server that accepts and stalls blocks it forever.
+func sendMail(addr, host string, timeout time.Duration, auth smtp.Auth, from, to string, msg []byte) error {
+	deadline := time.Now().Add(timeout)
+	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	err = conn.SetDeadline(deadline)
+	if err != nil {
+		return err
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return err
+	}
+	return converse(c, host, auth, from, to, msg)
+}
+
+// converse runs SendMail's exchange: STARTTLS when offered, AUTH, one message.
+func converse(c *smtp.Client, host string, auth smtp.Auth, from, to string, msg []byte) error {
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return err
+		}
+	}
+	if auth != nil {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return errors.New("smtp: server doesn't support AUTH")
+		}
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+	if err := c.Rcpt(to); err != nil {
+		return err
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(msg)
+	if err != nil {
+		return err
+	}
+	err = w.Close()
+	if err != nil {
+		return err
+	}
+	return c.Quit()
 }
