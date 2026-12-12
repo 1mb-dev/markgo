@@ -202,7 +202,7 @@ func precompressedStatic(table precompressTable, overlay *overlayFS) gin.Handler
 		v := negotiateVariant(a, c.GetHeader("Accept-Encoding"))
 
 		h := c.Writer.Header()
-		h.Set("Vary", "Accept-Encoding")
+		h.Add("Vary", "Accept-Encoding") // Add: CORS has already put Origin here
 		h.Set("Cache-Control", "no-cache")
 		h.Set("ETag", v.etag)
 		if etag.Matches(c.GetHeader("If-None-Match"), v.etag) {
