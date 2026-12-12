@@ -33,7 +33,10 @@ if ! (set -o pipefail
     echo -e "${RED}✗ Could not copy the staged files for the secret scan${NC}"
     FAILED=1
 else
-    if [ -f .gitleaksignore ]; then cp .gitleaksignore "$scan_dir/"; fi
+    # The index copy, as CI will see it: a working-tree edit must not hide a staged secret.
+    if git cat-file -e :.gitleaksignore 2>/dev/null; then
+        git cat-file blob :.gitleaksignore > "$scan_dir/.gitleaksignore"
+    fi
     if ! (cd "$scan_dir" && gitleaks dir --no-banner --redact --verbose --log-level warn .); then
         echo -e "${RED}✗ Potential secrets detected in staged files${NC}"
         echo "Remove them, or add a reviewed fingerprint to .gitleaksignore"
