@@ -52,7 +52,9 @@ func TestCORS(t *testing.T) {
 
 		assert.Equal(t, 200, w.Code)
 		assert.Equal(t, "https://example.com", w.Header().Get("Access-Control-Allow-Origin"))
-		assert.Equal(t, "Origin", w.Header().Get("Vary"))
+		assert.Equal(t, []string{"Origin"}, w.Header().Values("Vary"))
+		// Preflight-only headers stay off simple requests
+		assert.Empty(t, w.Header().Get("Access-Control-Allow-Methods"))
 	})
 
 	t.Run("exact origin match - not allowed", func(t *testing.T) {
@@ -72,6 +74,9 @@ func TestCORS(t *testing.T) {
 		assert.Equal(t, 200, w.Code)
 		// Should NOT set Access-Control-Allow-Origin for disallowed origin
 		assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
+		assert.Empty(t, w.Header().Get("Access-Control-Allow-Methods"))
+		assert.Empty(t, w.Header().Get("Access-Control-Expose-Headers"))
+		assert.Equal(t, []string{"Origin"}, w.Header().Values("Vary"))
 	})
 
 	t.Run("localhost bypass prevented - evil domain", func(t *testing.T) {
@@ -128,6 +133,28 @@ func TestCORS(t *testing.T) {
 
 		assert.Equal(t, http.StatusNoContent, w.Code)
 		assert.Equal(t, "https://example.com", w.Header().Get("Access-Control-Allow-Origin"))
+		assert.Equal(t, "GET, POST, PUT, PATCH, DELETE, OPTIONS", w.Header().Get("Access-Control-Allow-Methods"))
+		assert.Equal(t, "86400", w.Header().Get("Access-Control-Max-Age"))
+	})
+
+	t.Run("OPTIONS preflight from disallowed origin", func(t *testing.T) {
+		router := setupTestRouter()
+		router.Use(CORS([]string{"https://example.com"}, false))
+		router.GET("/test", func(c *gin.Context) {
+			c.String(200, "ok")
+		})
+
+		req := httptest.NewRequest("OPTIONS", "/test", http.NoBody)
+		req.Header.Set("Origin", "https://evil.com")
+		w := httptest.NewRecorder()
+
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusNoContent, w.Code)
+		assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
+		assert.Empty(t, w.Header().Get("Access-Control-Allow-Methods"))
+		assert.Empty(t, w.Header().Get("Access-Control-Allow-Headers"))
+		assert.Empty(t, w.Header().Get("Access-Control-Max-Age"))
 	})
 
 	t.Run("no origin header - no CORS headers", func(t *testing.T) {
@@ -147,6 +174,7 @@ func TestCORS(t *testing.T) {
 		assert.Equal(t, 200, w.Code)
 		// Should not set CORS headers when no Origin header present
 		assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
+		assert.Equal(t, []string{"Origin"}, w.Header().Values("Vary"))
 	})
 }
 
