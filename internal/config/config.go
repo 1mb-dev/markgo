@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/joho/godotenv"
 
@@ -501,8 +502,9 @@ func splitString(s, delimiter string) []string {
 // parseOrigins parses a comma-separated CORS_ALLOWED_ORIGINS value into the
 // form browsers send in the Origin header, which the middleware compares byte
 // for byte: lowercase scheme://host, default port dropped, no trailing slash.
-// An entry that cannot be an origin (null, *, a path, userinfo, a query or
-// fragment) is an error, never an entry that silently matches nothing.
+// An entry that cannot be an origin (null, a wildcard, a path, userinfo, a
+// query or fragment, a zone, a non-ASCII host, a port not written as a browser
+// writes it) is an error, never an entry that silently matches nothing.
 func parseOrigins(raw string) ([]string, error) {
 	entries := splitString(raw, ",")
 	origins := make([]string, 0, len(entries))
@@ -534,6 +536,9 @@ func parseOrigin(entry string) (string, error) {
 	case u.RawQuery != "" || u.ForceQuery || strings.Contains(entry, "#"):
 		return "", fmt.Errorf("%q: a query or fragment is not part of an origin", entry)
 	}
+	if reason := hostProblem(u); reason != "" {
+		return "", fmt.Errorf("%q: %s", entry, reason)
+	}
 	host := strings.ToLower(u.Host)
 	if port := u.Port(); (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
 		host = strings.ToLower(u.Hostname())
@@ -542,6 +547,39 @@ func parseOrigin(entry string) (string, error) {
 		}
 	}
 	return scheme + "://" + host, nil
+}
+
+// hostProblem says why u's host or port can never equal a browser's Origin
+// header, or returns "".
+func hostProblem(u *url.URL) string {
+	switch {
+	case strings.Contains(u.Host, "*"):
+		return "wildcards are not supported; list each origin"
+	case strings.Contains(u.Hostname(), "%"):
+		return "an IPv6 zone is not part of an origin"
+	case !isASCII(u.Host):
+		return "browsers send the punycode (xn--) form of the host"
+	}
+	port := u.Port()
+	if port == "" {
+		if strings.HasSuffix(u.Host, ":") {
+			return "empty port"
+		}
+		return ""
+	}
+	if n, err := strconv.Atoi(port); err != nil || port[0] == '0' || n > 65535 {
+		return "port must be 1-65535 with no leading zero"
+	}
+	return ""
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // parseTrustedProxies parses a comma-separated TRUSTED_PROXIES value into a
