@@ -417,7 +417,9 @@ func DefaultNoCache() gin.HandlerFunc {
 }
 
 // PublicMaxAge lets shared caches keep a response for maxAge seconds. An error
-// status reverts it to no-cache, so a 404 does not outlive the missing file.
+// status reverts it to no-cache, so a 404 does not outlive the missing file. A
+// Set-Cookie reverts it to private: no-cache alone lets a shared cache store the
+// cookie and replay it to every visitor after a 304.
 func PublicMaxAge(maxAge int) gin.HandlerFunc {
 	value := "public, max-age=" + strconv.Itoa(maxAge)
 	return func(c *gin.Context) {
@@ -436,7 +438,13 @@ type publicWriter struct {
 }
 
 func (w *publicWriter) settle() {
-	if !w.Written() && w.Status() >= http.StatusBadRequest {
+	if w.Written() {
+		return
+	}
+	switch {
+	case len(w.Header().Values("Set-Cookie")) > 0:
+		w.Header().Set("Cache-Control", "private, no-cache")
+	case w.Status() >= http.StatusBadRequest:
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 }

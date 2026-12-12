@@ -929,15 +929,25 @@ func TestPublicMaxAge(t *testing.T) {
 		c.Writer.WriteHeader(404) // gin's OnlyFilesFS does this before serving the file
 		c.String(200, "file")
 	})
+	router.GET("/cookie", PublicMaxAge(60), func(c *gin.Context) {
+		c.SetCookie("k", "v", 0, "/", "", true, true)
+		c.String(200, "ok")
+	})
+	router.GET("/cookie-bodyless", PublicMaxAge(60), func(c *gin.Context) {
+		c.SetCookie("k", "v", 0, "/", "", true, true)
+		c.Status(http.StatusNoContent)
+	})
 
 	for path, want := range map[string]string{
-		"/ok":        "public, max-age=60",
-		"/redirect":  "public, max-age=60",
-		"/unchanged": "public, max-age=60",
-		"/missing":   "no-cache",
-		"/broken":    "no-cache",
-		"/bodyless":  "no-cache",
-		"/replaced":  "public, max-age=60",
+		"/ok":              "public, max-age=60",
+		"/redirect":        "public, max-age=60",
+		"/unchanged":       "public, max-age=60",
+		"/missing":         "no-cache",
+		"/broken":          "no-cache",
+		"/bodyless":        "no-cache",
+		"/replaced":        "public, max-age=60",
+		"/cookie":          "private, no-cache",
+		"/cookie-bodyless": "private, no-cache",
 	} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest("GET", path, http.NoBody))

@@ -65,7 +65,7 @@ Applied in this order on every request:
 8. **ErrorHandler** — Centralized error logging
 
 Route-specific middleware:
-- **Static, uploads, `/sw.js`, `/favicon.ico`, `/robots.txt`, `/humans.txt`, `/manifest.json`**: PublicMaxAge (`public, max-age=3600`, back to `no-cache` on an error status); embedded CSS and JS revalidate instead (`no-cache` plus a build-version ETag). Feeds and the sitemap set the same value in their handlers
+- **Static, uploads, `/sw.js`, `/favicon.ico`, `/robots.txt`, `/humans.txt`, `/manifest.json`**: PublicMaxAge (`public, max-age=3600`, back to `no-cache` on an error status and to `private, no-cache` when the response sets a cookie); embedded CSS and JS revalidate instead (`no-cache` plus a build-version ETag). Feeds and the sitemap set the same value in their handlers
 - **Login routes**: CSRF (double-submit cookie)
 - **Contact**: Stricter rate limit
 - **Compose routes**: SoftSessionAuth + NoCache + CSRF
