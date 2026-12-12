@@ -26,7 +26,7 @@ scp build/markgo-linux-amd64 server:/usr/local/bin/markgo
 
 # Create service user
 sudo useradd --system --no-create-home --shell /bin/false markgo
-sudo mkdir -p /opt/markgo/{articles,web,logs}
+sudo mkdir -p /opt/markgo/{articles,uploads,web,logs}
 sudo chown -R markgo:markgo /opt/markgo
 
 # Install systemd unit
