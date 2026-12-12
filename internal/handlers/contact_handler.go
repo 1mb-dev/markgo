@@ -63,6 +63,13 @@ func (h *ContactHandler) Submit(c *gin.Context) {
 			})
 			return
 		}
+		if errors.Is(err, apperrors.ErrDuplicateContactMessage) {
+			c.JSON(http.StatusOK, gin.H{
+				"message": "Contact message already sent",
+				"status":  "success",
+			})
+			return
+		}
 
 		h.handleError(c, err, "Failed to send contact message")
 		return

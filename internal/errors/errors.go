@@ -12,13 +12,15 @@ var (
 	ErrArticleNotFound    = errors.New("article not found")
 	ErrInvalidFrontMatter = errors.New("invalid front matter")
 	ErrEmailNotConfigured = errors.New("email credentials not configured")
-	ErrSMTPAuthFailed     = errors.New("SMTP authentication failed")
-	ErrTemplateNotFound   = errors.New("template not found")
-	ErrTemplateParseError = errors.New("template parse error")
-	ErrCLIValidation      = errors.New("CLI validation failed")
-	ErrConfigValidation   = errors.New("configuration validation failed")
-	ErrMissingConfig      = errors.New("missing required configuration")
-	ErrPathEscape         = errors.New("path escapes containment base")
+	// ErrDuplicateContactMessage: the same message was sent in the last few minutes.
+	ErrDuplicateContactMessage = errors.New("duplicate contact message")
+	ErrSMTPAuthFailed          = errors.New("SMTP authentication failed")
+	ErrTemplateNotFound        = errors.New("template not found")
+	ErrTemplateParseError      = errors.New("template parse error")
+	ErrCLIValidation           = errors.New("CLI validation failed")
+	ErrConfigValidation        = errors.New("configuration validation failed")
+	ErrMissingConfig           = errors.New("missing required configuration")
+	ErrPathEscape              = errors.New("path escapes containment base")
 	// ErrValidation marks a user-input validation failure (vs an infrastructure
 	// error). Handlers map errors.Is(err, ErrValidation) to HTTP 400 instead of 500.
 	ErrValidation = errors.New("validation failed")

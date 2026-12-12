@@ -79,29 +79,25 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		return apperrors.ErrEmailNotConfigured
 	}
 
-	// Check for duplicate submission
 	msgHash := e.generateMessageHash(msg)
-	if e.isDuplicateEmail(msgHash) {
+	if !e.claimMessage(msgHash) {
 		e.logger.Warn("Duplicate email detected, skipping send",
 			"from", msg.Email,
 			"name", msg.Name,
 			"subject", msg.Subject)
-		return fmt.Errorf("duplicate email detected")
+		return apperrors.ErrDuplicateContactMessage
 	}
 
-	// Mark this email as sent
-	e.markEmailSent(msgHash)
-
-	// Create email content
 	subject := e.contactSubject(msg.Subject)
 	body, err := e.generateContactEmailBody(msg)
 	if err != nil {
+		e.releaseMessage(msgHash)
 		return apperrors.NewHTTPError(500, "Failed to generate email template", err)
 	}
 
-	// Send email
 	if err := e.sendEmail(e.config.To, subject, body); err != nil {
-		return err // sendEmail should return appropriate error types
+		e.releaseMessage(msgHash)
+		return err
 	}
 
 	e.logger.Info("Contact form email sent successfully",
@@ -412,25 +408,24 @@ func (e *EmailService) generateMessageHash(msg *models.ContactMessage) string {
 	return fmt.Sprintf("%x", hash)[:16] // Use first 16 chars for brevity
 }
 
-// isDuplicateEmail checks if the email was sent recently (within 5 minutes)
-func (e *EmailService) isDuplicateEmail(hash string) bool {
-	e.mutex.RLock()
-	defer e.mutex.RUnlock()
-
-	sentTime, exists := e.recentEmails[hash]
-	if !exists {
-		return false
-	}
-
-	// Consider it duplicate if sent within last 5 minutes
-	return time.Since(sentTime) < 5*time.Minute
-}
-
-// markEmailSent marks an email as sent in the recent emails map
-func (e *EmailService) markEmailSent(hash string) {
+// claimMessage reserves hash for sending and reports false when the same
+// message was claimed within the last 5 minutes. Check and mark share one lock,
+// so two identical submissions cannot both send.
+func (e *EmailService) claimMessage(hash string) bool {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
+	if sentTime, exists := e.recentEmails[hash]; exists && time.Since(sentTime) < 5*time.Minute {
+		return false
+	}
 	e.recentEmails[hash] = time.Now()
+	return true
+}
+
+// releaseMessage drops a claim whose send failed, so the sender can retry.
+func (e *EmailService) releaseMessage(hash string) {
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
+	delete(e.recentEmails, hash)
 }
 
 // setupEmailCleanupTasks configures background cleanup tasks using goflow scheduler
