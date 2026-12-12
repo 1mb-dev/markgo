@@ -27,8 +27,8 @@ type EmailService struct {
 }
 
 // NewEmailService creates a new EmailService instance. blogTitle is the
-// configured Blog.Title; it appears in subject prefixes and the test email
-// body so owners see their blog's identity, not the engine name.
+// configured Blog.Title; it prefixes subjects so owners see their blog's
+// identity, not the engine name.
 func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Logger) *EmailService {
 	var auth smtp.Auth
 	if cfg.Username != "" && cfg.Password != "" {
@@ -66,16 +66,6 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		"subject", msg.Subject)
 
 	return nil
-}
-
-// SendNotification sends a general notification email
-func (e *EmailService) SendNotification(to, subject, body string) error {
-	if e.config.Username == "" || e.config.Password == "" {
-		e.logger.Warn("Email credentials not configured, skipping notification")
-		return apperrors.ErrEmailNotConfigured
-	}
-
-	return e.sendEmail(to, subject, body)
 }
 
 func (e *EmailService) sendEmail(to, subject, body string) error {
@@ -239,141 +229,7 @@ func (e *EmailService) generateContactEmailBody(msg *models.ContactMessage) (str
 	return buf.String(), nil
 }
 
-// TestConnection tests the email configuration
-func (e *EmailService) TestConnection() error {
-	if e.config.Username == "" || e.config.Password == "" {
-		return apperrors.ErrEmailNotConfigured
-	}
-
-	addr := fmt.Sprintf("%s:%d", e.config.Host, e.config.Port)
-
-	// Try to connect
-	client, err := smtp.Dial(addr)
-	if err != nil {
-		return apperrors.NewHTTPError(503, "Email service temporarily unavailable", err)
-	}
-	defer func() { _ = client.Close() }()
-
-	// Test authentication
-	if e.auth != nil {
-		if err := client.Auth(e.auth); err != nil {
-			return apperrors.ErrSMTPAuthFailed
-		}
-	}
-
-	e.logger.Info("Email service connection test successful")
-	return nil
-}
-
-// SendTestEmail sends a test email to verify configuration
-func (e *EmailService) SendTestEmail() error {
-	return e.sendEmail(e.config.To, e.testEmailSubject(), e.generateTestEmailBody())
-}
-
 // contactSubject formats a contact-form email subject with the blog title prefix.
 func (e *EmailService) contactSubject(msgSubject string) string {
 	return fmt.Sprintf("[%s] Contact Form: %s", e.blogTitle, msgSubject)
-}
-
-// testEmailSubject formats the subject line for the admin test email.
-func (e *EmailService) testEmailSubject() string {
-	return e.blogTitle + " Email Service Test"
-}
-
-func (e *EmailService) generateTestEmailBody() string {
-	return fmt.Sprintf(`
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>Email Service Test</title>
-    <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #4CAF50; color: white; padding: 20px; border-radius: 5px; text-align: center; }
-        .content { padding: 20px; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h2>✅ Email Service Test</h2>
-        </div>
-        <div class="content">
-            <p>This is a test email from %s.</p>
-            <p><strong>Timestamp:</strong> %s</p>
-            <p><strong>From:</strong> %s</p>
-            <p><strong>SMTP Host:</strong> %s:%d</p>
-            <p>If you received this email, the email service is working correctly!</p>
-        </div>
-    </div>
-</body>
-</html>`,
-		e.blogTitle,
-		time.Now().Format("January 2, 2006 at 3:04 PM MST"),
-		e.config.From,
-		e.config.Host,
-		e.config.Port)
-}
-
-// ValidateConfig validates the email configuration
-func (e *EmailService) ValidateConfig() []string {
-	var errs []string
-
-	if e.config.Host == "" {
-		errs = append(errs, "SMTP host is required")
-	}
-
-	if e.config.Port == 0 {
-		errs = append(errs, "SMTP port is required")
-	}
-
-	if e.config.Username == "" {
-		errs = append(errs, "SMTP username is required")
-	}
-
-	if e.config.Password == "" {
-		errs = append(errs, "SMTP password is required")
-	}
-
-	if e.config.From == "" {
-		errs = append(errs, "From email address is required")
-	}
-
-	if e.config.To == "" {
-		errs = append(errs, "To email address is required")
-	}
-
-	// Validate email format
-	if e.config.From != "" && !e.isValidEmail(e.config.From) {
-		errs = append(errs, "From email address is invalid")
-	}
-
-	if e.config.To != "" && !e.isValidEmail(e.config.To) {
-		errs = append(errs, "To email address is invalid")
-	}
-
-	return errs
-}
-
-func (e *EmailService) isValidEmail(email string) bool {
-	// Basic email validation
-	return strings.Contains(email, "@") && strings.Contains(email, ".")
-}
-
-// Shutdown gracefully shuts down the email service
-func (e *EmailService) Shutdown() {
-	e.logger.Info("Shutting down email service")
-}
-
-// GetConfig returns the current email configuration (without sensitive data)
-func (e *EmailService) GetConfig() map[string]any {
-	return map[string]any{
-		"host":     e.config.Host,
-		"port":     e.config.Port,
-		"from":     e.config.From,
-		"to":       e.config.To,
-		"use_ssl":  e.config.UseSSL,
-		"has_auth": e.config.Username != "" && e.config.Password != "",
-	}
 }

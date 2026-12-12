@@ -48,18 +48,7 @@ type ArticleServiceInterface interface {
 
 // EmailServiceInterface defines the interface for email operations
 type EmailServiceInterface interface {
-	// Email sending methods
 	SendContactMessage(msg *models.ContactMessage) error
-	SendNotification(to, subject, body string) error
-	SendTestEmail() error
-
-	// Configuration and validation
-	TestConnection() error
-	ValidateConfig() []string
-	GetConfig() map[string]any
-
-	// Lifecycle management
-	Shutdown()
 }
 
 // TemplateServiceInterface defines the interface for template operations

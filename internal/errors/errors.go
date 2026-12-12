@@ -12,7 +12,6 @@ var (
 	ErrArticleNotFound    = errors.New("article not found")
 	ErrInvalidFrontMatter = errors.New("invalid front matter")
 	ErrEmailNotConfigured = errors.New("email credentials not configured")
-	ErrSMTPAuthFailed     = errors.New("SMTP authentication failed")
 	ErrTemplateNotFound   = errors.New("template not found")
 	ErrTemplateParseError = errors.New("template parse error")
 	ErrCLIValidation      = errors.New("CLI validation failed")

@@ -79,12 +79,6 @@ func (m *MockEmailService) SendContactMessage(msg *models.ContactMessage) error 
 	m.LastMessageSent = msg
 	return nil
 }
-func (m *MockEmailService) SendNotification(to, subject, body string) error { return nil }
-func (m *MockEmailService) SendTestEmail() error                            { return nil }
-func (m *MockEmailService) TestConnection() error                           { return nil }
-func (m *MockEmailService) ValidateConfig() []string                        { return nil }
-func (m *MockEmailService) GetConfig() map[string]any                       { return nil }
-func (m *MockEmailService) Shutdown()                                       {}
 
 type MockTemplateService struct {
 	// LastData captures the template data from the most recent Render call,
