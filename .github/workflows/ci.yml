@@ -19,6 +19,8 @@ jobs:
     uses: 1mb-dev/.github/.github/workflows/ci-go.yml@main
     with:
       build-binary: "./cmd/markgo"
+      # make lint reads this pin.
+      golangci-lint-version: "v2.11.4"
 
   # The image is a shipped artifact that nothing else builds — the Go jobs above compile
   # the binary, not the container. A broken HEALTHCHECK sat in main undetected because no
