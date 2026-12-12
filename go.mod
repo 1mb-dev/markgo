@@ -3,7 +3,6 @@ module github.com/1mb-dev/markgo
 go 1.26.10
 
 require (
-	github.com/1mb-dev/goflow v1.6.0
 	github.com/1mb-dev/obcache-go/v2 v2.1.1
 	github.com/andybalholm/brotli v1.3.0
 	github.com/dustin/go-humanize v1.1.0
@@ -43,7 +42,6 @@ require (
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/redis/go-redis/v9 v9.24.1 // indirect
-	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.2 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.10.1 // indirect

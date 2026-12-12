@@ -66,20 +66,12 @@ func (m *MockArticleService) IsHealthy() bool                                   
 type MockEmailService struct {
 	ShouldFail      bool
 	NotConfigured   bool
-	Duplicate       bool
-	InFlight        bool
 	LastMessageSent *models.ContactMessage
 }
 
 func (m *MockEmailService) SendContactMessage(msg *models.ContactMessage) error {
 	if m.NotConfigured {
 		return apperrors.ErrEmailNotConfigured
-	}
-	if m.Duplicate {
-		return apperrors.ErrDuplicateContactMessage
-	}
-	if m.InFlight {
-		return apperrors.ErrContactMessageInFlight
 	}
 	if m.ShouldFail {
 		return errors.New("email send failed")
@@ -275,49 +267,6 @@ func TestContact(t *testing.T) {
 		err := json.Unmarshal(w.Body.Bytes(), &response)
 		assert.NoError(t, err)
 		assert.Equal(t, "success", response["status"])
-	})
-
-	t.Run("duplicate submission answers success", func(t *testing.T) {
-		handler := createTestContactHandler(&MockEmailService{Duplicate: true})
-
-		router := gin.New()
-		router.POST("/contact", handler.Submit)
-
-		body, _ := json.Marshal(map[string]string{
-			"name": "John Doe", "email": "john@example.com", "subject": "Test Subject", "message": "Test message content",
-		})
-		req := httptest.NewRequest("POST", "/contact", bytes.NewBuffer(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusOK, w.Code)
-		var response map[string]string
-		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
-		assert.Equal(t, "success", response["status"])
-	})
-
-	t.Run("submission while the same message is sending is not success", func(t *testing.T) {
-		handler := createTestContactHandler(&MockEmailService{InFlight: true})
-
-		router := gin.New()
-		router.POST("/contact", handler.Submit)
-
-		body, _ := json.Marshal(map[string]string{
-			"name": "John Doe", "email": "john@example.com", "subject": "Test Subject", "message": "Test message content",
-		})
-		req := httptest.NewRequest("POST", "/contact", bytes.NewBuffer(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusConflict, w.Code)
-		var response map[string]string
-		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
-		assert.NotEqual(t, "success", response["status"])
-		assert.NotEmpty(t, response["error"])
 	})
 
 	t.Run("invalid email address", func(t *testing.T) {

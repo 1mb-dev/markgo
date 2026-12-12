@@ -2,19 +2,13 @@ package services
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
 	"net/smtp"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/1mb-dev/goflow/pkg/scheduling/scheduler"
-	"github.com/1mb-dev/goflow/pkg/scheduling/workerpool"
 
 	"github.com/1mb-dev/markgo/internal/config"
 	apperrors "github.com/1mb-dev/markgo/internal/errors"
@@ -26,17 +20,10 @@ var _ EmailServiceInterface = (*EmailService)(nil)
 
 // EmailService provides email functionality.
 type EmailService struct {
-	config       config.EmailConfig
-	blogTitle    string
-	logger       *slog.Logger
-	auth         smtp.Auth
-	recentEmails map[string]emailClaim
-	mutex        sync.RWMutex
-	ctx          context.Context
-	cancel       context.CancelFunc
-
-	// goflow integration
-	scheduler scheduler.Scheduler
+	config    config.EmailConfig
+	blogTitle string
+	logger    *slog.Logger
+	auth      smtp.Auth
 }
 
 // NewEmailService creates a new EmailService instance. blogTitle is the
@@ -48,28 +35,12 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-
-	// Initialize goflow scheduler for email cleanup tasks
-	goflowScheduler := scheduler.New()
-	//nolint:errcheck // Ignore error: email service should continue even if scheduler fails to start
-	_ = goflowScheduler.Start()
-
-	es := &EmailService{
-		config:       *cfg,
-		blogTitle:    blogTitle,
-		logger:       logger,
-		auth:         auth,
-		recentEmails: make(map[string]emailClaim),
-		ctx:          ctx,
-		cancel:       cancel,
-		scheduler:    goflowScheduler,
+	return &EmailService{
+		config:    *cfg,
+		blogTitle: blogTitle,
+		logger:    logger,
+		auth:      auth,
 	}
-
-	// Setup scheduled cleanup using goflow instead of manual goroutine
-	es.setupEmailCleanupTasks()
-
-	return es
 }
 
 // SendContactMessage sends a contact form message via email
@@ -79,28 +50,15 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		return apperrors.ErrEmailNotConfigured
 	}
 
-	msgHash := e.generateMessageHash(msg)
-	if err := e.claimMessage(msgHash); err != nil {
-		e.logger.Warn("Duplicate email detected, skipping send",
-			"from", msg.Email,
-			"name", msg.Name,
-			"subject", msg.Subject,
-			"reason", err)
-		return err
-	}
-
 	subject := e.contactSubject(msg.Subject)
 	body, err := e.generateContactEmailBody(msg)
 	if err != nil {
-		e.releaseMessage(msgHash)
 		return apperrors.NewHTTPError(500, "Failed to generate email template", err)
 	}
 
 	if err := e.sendEmail(e.config.To, subject, body); err != nil {
-		e.releaseMessage(msgHash)
 		return err
 	}
-	e.markMessageSent(msgHash)
 
 	e.logger.Info("Contact form email sent successfully",
 		"from", msg.Email,
@@ -403,100 +361,9 @@ func (e *EmailService) isValidEmail(email string) bool {
 	return strings.Contains(email, "@") && strings.Contains(email, ".")
 }
 
-// generateMessageHash creates a unique hash for a contact message
-func (e *EmailService) generateMessageHash(msg *models.ContactMessage) string {
-	data := fmt.Sprintf("%s|%s|%s|%s", msg.Name, msg.Email, msg.Subject, msg.Message)
-	hash := sha256.Sum256([]byte(data))
-	return fmt.Sprintf("%x", hash)[:16] // Use first 16 chars for brevity
-}
-
-// emailClaim is one contact message's dedup entry: pending while its send runs.
-type emailClaim struct {
-	at   time.Time
-	sent bool
-}
-
-// claimMessage reserves hash for sending. Within 5 minutes of an earlier claim it
-// returns ErrContactMessageInFlight while that send is pending (it may still fail)
-// and ErrDuplicateContactMessage once it succeeded. Check and mark share one lock,
-// so two identical submissions cannot both send.
-func (e *EmailService) claimMessage(hash string) error {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-	if prev, exists := e.recentEmails[hash]; exists && time.Since(prev.at) < 5*time.Minute {
-		if prev.sent {
-			return apperrors.ErrDuplicateContactMessage
-		}
-		return apperrors.ErrContactMessageInFlight
-	}
-	e.recentEmails[hash] = emailClaim{at: time.Now()}
-	return nil
-}
-
-// markMessageSent records a successful send, so an identical resubmit is a duplicate.
-func (e *EmailService) markMessageSent(hash string) {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-	e.recentEmails[hash] = emailClaim{at: time.Now(), sent: true}
-}
-
-// releaseMessage drops a claim whose send failed, so the sender can retry.
-func (e *EmailService) releaseMessage(hash string) {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-	delete(e.recentEmails, hash)
-}
-
-// setupEmailCleanupTasks configures background cleanup tasks using goflow scheduler
-func (e *EmailService) setupEmailCleanupTasks() {
-	if e.scheduler == nil {
-		return
-	}
-
-	// Email cleanup task
-	cleanupTask := workerpool.TaskFunc(func(_ context.Context) error {
-		e.performCleanup()
-		return nil
-	})
-
-	// Schedule cleanup every 10 minutes using cron format (6 fields: second, minute, hour, day, month, weekday)
-	//nolint:errcheck // Ignore error: email service should continue even if cleanup scheduling fails
-	_ = e.scheduler.ScheduleCron("email-cleanup", "0 */10 * * * *", cleanupTask)
-}
-
-// performCleanup removes old entries from the recent emails cache
-func (e *EmailService) performCleanup() {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-
-	cutoff := time.Now().Add(-10 * time.Minute)
-	cleaned := 0
-
-	for hash, claim := range e.recentEmails {
-		if claim.at.Before(cutoff) {
-			delete(e.recentEmails, hash)
-			cleaned++
-		}
-	}
-
-	if cleaned > 0 {
-		e.logger.Debug("Cleaned up recent emails cache",
-			"removed", cleaned,
-			"remaining", len(e.recentEmails))
-	}
-}
-
 // Shutdown gracefully shuts down the email service
 func (e *EmailService) Shutdown() {
 	e.logger.Info("Shutting down email service")
-
-	// Stop goflow scheduler
-	if e.scheduler != nil {
-		e.scheduler.Stop()
-	}
-
-	// Cancel context
-	e.cancel()
 }
 
 // GetConfig returns the current email configuration (without sensitive data)
