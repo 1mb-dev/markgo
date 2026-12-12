@@ -130,6 +130,7 @@ func TestSessionAuth_InvalidToken(t *testing.T) {
 
 	assert.True(t, c.IsAborted())
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Empty(t, w.Header().Values("Set-Cookie"), "SessionAuth sets no cookie")
 }
 
 // --- SessionAware tests ---
@@ -144,7 +145,7 @@ func TestSessionAware_ValidSession(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 	c.Request.AddCookie(&http.Cookie{Name: "_session", Value: token})
 
-	handler := SessionAware(store, false)
+	handler := SessionAware(store)
 	handler(c)
 
 	assert.False(t, c.IsAborted())
@@ -168,7 +169,7 @@ func TestSessionAware_NoSession_GET(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 
-	handler := SessionAware(store, false)
+	handler := SessionAware(store)
 	handler(c)
 
 	assert.False(t, c.IsAborted())
@@ -177,10 +178,10 @@ func TestSessionAware_NoSession_GET(t *testing.T) {
 	_, exists := c.Get("authenticated")
 	assert.False(t, exists)
 
-	// Should generate CSRF token for login popover
-	csrfToken, exists := c.Get("csrf_token")
-	assert.True(t, exists)
-	assert.NotEmpty(t, csrfToken)
+	// Read-only: no token in context, no cookie on a possibly cacheable response
+	_, exists = c.Get("csrf_token")
+	assert.False(t, exists)
+	assert.Empty(t, w.Header().Values("Set-Cookie"))
 }
 
 func TestSessionAware_ReusesExistingCSRF(t *testing.T) {
@@ -196,7 +197,7 @@ func TestSessionAware_ReusesExistingCSRF(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodGet, "/writing", http.NoBody)
 	c.Request.AddCookie(&http.Cookie{Name: "_csrf", Value: validToken})
 
-	handler := SessionAware(store, false)
+	handler := SessionAware(store)
 	handler(c)
 
 	assert.False(t, c.IsAborted())
@@ -205,6 +206,7 @@ func TestSessionAware_ReusesExistingCSRF(t *testing.T) {
 	csrfToken, exists := c.Get("csrf_token")
 	assert.True(t, exists)
 	assert.Equal(t, validToken, csrfToken)
+	assert.Empty(t, w.Header().Values("Set-Cookie"))
 }
 
 func TestSessionAware_RejectsInvalidCSRFCookie(t *testing.T) {
@@ -216,16 +218,15 @@ func TestSessionAware_RejectsInvalidCSRFCookie(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodGet, "/writing", http.NoBody)
 	c.Request.AddCookie(&http.Cookie{Name: "_csrf", Value: "malformed-not-hex"})
 
-	handler := SessionAware(store, false)
+	handler := SessionAware(store)
 	handler(c)
 
 	assert.False(t, c.IsAborted())
 
-	// Should generate a fresh token instead of reusing the malformed one
-	csrfToken, exists := c.Get("csrf_token")
-	assert.True(t, exists)
-	assert.NotEqual(t, "malformed-not-hex", csrfToken)
-	assert.Len(t, csrfToken, 64) // Fresh 32-byte hex token
+	// Ignores the malformed cookie and mints nothing
+	_, exists := c.Get("csrf_token")
+	assert.False(t, exists)
+	assert.Empty(t, w.Header().Values("Set-Cookie"))
 }
 
 func TestSessionAware_NoSession_POST(t *testing.T) {
@@ -236,7 +237,7 @@ func TestSessionAware_NoSession_POST(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/contact", http.NoBody)
 
-	handler := SessionAware(store, false)
+	handler := SessionAware(store)
 	handler(c)
 
 	// Should NOT abort — passes through
@@ -245,6 +246,81 @@ func TestSessionAware_NoSession_POST(t *testing.T) {
 	// Should NOT generate CSRF token on POST
 	_, exists := c.Get("csrf_token")
 	assert.False(t, exists)
+}
+
+// --- EnsureCSRFCookie tests ---
+
+func csrfSetCookies(w *httptest.ResponseRecorder) []string {
+	var out []string
+	for _, sc := range w.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(sc, "_csrf=") {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
+func TestEnsureCSRFCookie_MintsWithoutCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+
+	EnsureCSRFCookie(c, true)
+
+	token, _ := c.Get("csrf_token")
+	assert.Len(t, token, 64)
+	set := csrfSetCookies(w)
+	assert.Len(t, set, 1)
+	assert.True(t, strings.HasPrefix(set[0], "_csrf="+token.(string)+";"))
+	assert.Contains(t, set[0], "Secure")
+	assert.Contains(t, set[0], "SameSite=Strict")
+}
+
+func TestEnsureCSRFCookie_RefreshesValidCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	existing := strings.Repeat("0123456789abcdef", 4)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+	c.Request.AddCookie(&http.Cookie{Name: "_csrf", Value: existing})
+
+	EnsureCSRFCookie(c, false)
+
+	token, _ := c.Get("csrf_token")
+	assert.Equal(t, existing, token)
+	set := csrfSetCookies(w)
+	assert.Len(t, set, 1)
+	assert.True(t, strings.HasPrefix(set[0], "_csrf="+existing+";"))
+}
+
+func TestEnsureCSRFCookie_ReplacesMalformedCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+	c.Request.AddCookie(&http.Cookie{Name: "_csrf", Value: "malformed-not-hex"})
+
+	EnsureCSRFCookie(c, false)
+
+	token, _ := c.Get("csrf_token")
+	assert.Len(t, token, 64)
+	assert.NotEqual(t, "malformed-not-hex", token)
+}
+
+func TestEnsureCSRFCookie_DoesNotDuplicateASetCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/compose", http.NoBody)
+	GenerateCSRFToken(c, false) // what SoftSessionAuth/CSRF do earlier in the chain
+	minted, _ := c.Get("csrf_token")
+
+	EnsureCSRFCookie(c, false)
+
+	token, _ := c.Get("csrf_token")
+	assert.Equal(t, minted, token)
+	assert.Len(t, csrfSetCookies(w), 1)
 }
 
 // --- SoftSessionAuth tests ---

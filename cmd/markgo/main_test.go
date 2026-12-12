@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -190,5 +191,58 @@ func TestNewHelp(t *testing.T) {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("markgo new --help output missing %q", want)
 		}
+	}
+}
+
+// A server bound to one address does not answer on 127.0.0.1, so the probe
+// must follow BIND_ADDRESS or a healthy container reports unhealthy.
+func TestHealthCheckFollowsBindAddress(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(srv.Close)
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	_, stderr, exitCode := runMarkgoEnv(t, []string{"PORT=" + port, "BIND_ADDRESS=::1"}, "--health-check")
+	if exitCode != 0 {
+		t.Fatalf("exit=%d want 0; stderr=%q", exitCode, stderr)
+	}
+}
+
+// The server reads .env from its working directory, so a probe run from the same
+// directory must see the same PORT and BIND_ADDRESS.
+func TestHealthCheckReadsDotEnv(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(srv.Close)
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("PORT="+port+"\nBIND_ADDRESS=::1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, key := range []string{"PORT", "BIND_ADDRESS"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if code := runHealthCheck(); code != 0 {
+		t.Fatalf("runHealthCheck()=%d want 0", code)
 	}
 }

@@ -39,7 +39,7 @@ func TestCORS(t *testing.T) {
 	t.Run("exact origin match - allowed", func(t *testing.T) {
 		router := setupTestRouter()
 		allowedOrigins := []string{"https://example.com", "https://api.example.com"}
-		router.Use(CORS(allowedOrigins, false))
+		router.Use(CORS(allowedOrigins))
 		router.GET("/test", func(c *gin.Context) {
 			c.String(200, "ok")
 		})
@@ -53,14 +53,14 @@ func TestCORS(t *testing.T) {
 		assert.Equal(t, 200, w.Code)
 		assert.Equal(t, "https://example.com", w.Header().Get("Access-Control-Allow-Origin"))
 		assert.Equal(t, []string{"Origin"}, w.Header().Values("Vary"))
-		// Preflight-only headers stay off simple requests
 		assert.Empty(t, w.Header().Get("Access-Control-Allow-Methods"))
+		assert.Empty(t, w.Header().Get("Access-Control-Expose-Headers"))
 	})
 
 	t.Run("exact origin match - not allowed", func(t *testing.T) {
 		router := setupTestRouter()
 		allowedOrigins := []string{"https://example.com"}
-		router.Use(CORS(allowedOrigins, false))
+		router.Use(CORS(allowedOrigins))
 		router.GET("/test", func(c *gin.Context) {
 			c.String(200, "ok")
 		})
@@ -82,7 +82,7 @@ func TestCORS(t *testing.T) {
 	t.Run("localhost bypass prevented - evil domain", func(t *testing.T) {
 		router := setupTestRouter()
 		allowedOrigins := []string{"https://example.com"}
-		router.Use(CORS(allowedOrigins, false))
+		router.Use(CORS(allowedOrigins))
 		router.GET("/test", func(c *gin.Context) {
 			c.String(200, "ok")
 		})
@@ -99,68 +99,32 @@ func TestCORS(t *testing.T) {
 		assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
 	})
 
-	t.Run("development mode - localhost allowed", func(t *testing.T) {
-		router := setupTestRouter()
-		allowedOrigins := []string{"https://example.com"}
-		router.Use(CORS(allowedOrigins, true)) // Development mode
-		router.GET("/test", func(c *gin.Context) {
-			c.String(200, "ok")
-		})
+	t.Run("OPTIONS is not answered as a preflight", func(t *testing.T) {
+		for _, origin := range []string{"https://example.com", "https://evil.com"} {
+			router := setupTestRouter()
+			router.Use(CORS([]string{"https://example.com"}))
+			router.GET("/test", func(c *gin.Context) {
+				c.String(200, "ok")
+			})
 
-		req := httptest.NewRequest("GET", "/test", http.NoBody)
-		req.Header.Set("Origin", "http://localhost:3000")
-		w := httptest.NewRecorder()
+			req := httptest.NewRequest("OPTIONS", "/test", http.NoBody)
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Access-Control-Request-Method", "POST")
+			w := httptest.NewRecorder()
 
-		router.ServeHTTP(w, req)
+			router.ServeHTTP(w, req)
 
-		assert.Equal(t, 200, w.Code)
-		assert.Equal(t, "http://localhost:3000", w.Header().Get("Access-Control-Allow-Origin"))
-	})
-
-	t.Run("OPTIONS preflight request", func(t *testing.T) {
-		router := setupTestRouter()
-		allowedOrigins := []string{"https://example.com"}
-		router.Use(CORS(allowedOrigins, false))
-		router.GET("/test", func(c *gin.Context) {
-			c.String(200, "ok")
-		})
-
-		req := httptest.NewRequest("OPTIONS", "/test", http.NoBody)
-		req.Header.Set("Origin", "https://example.com")
-		w := httptest.NewRecorder()
-
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusNoContent, w.Code)
-		assert.Equal(t, "https://example.com", w.Header().Get("Access-Control-Allow-Origin"))
-		assert.Equal(t, "GET, POST, PUT, PATCH, DELETE, OPTIONS", w.Header().Get("Access-Control-Allow-Methods"))
-		assert.Equal(t, "86400", w.Header().Get("Access-Control-Max-Age"))
-	})
-
-	t.Run("OPTIONS preflight from disallowed origin", func(t *testing.T) {
-		router := setupTestRouter()
-		router.Use(CORS([]string{"https://example.com"}, false))
-		router.GET("/test", func(c *gin.Context) {
-			c.String(200, "ok")
-		})
-
-		req := httptest.NewRequest("OPTIONS", "/test", http.NoBody)
-		req.Header.Set("Origin", "https://evil.com")
-		w := httptest.NewRecorder()
-
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusNoContent, w.Code)
-		assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
-		assert.Empty(t, w.Header().Get("Access-Control-Allow-Methods"))
-		assert.Empty(t, w.Header().Get("Access-Control-Allow-Headers"))
-		assert.Empty(t, w.Header().Get("Access-Control-Max-Age"))
+			assert.GreaterOrEqual(t, w.Code, 300, origin)
+			assert.Empty(t, w.Header().Get("Access-Control-Allow-Methods"), origin)
+			assert.Empty(t, w.Header().Get("Access-Control-Allow-Headers"), origin)
+			assert.Empty(t, w.Header().Get("Access-Control-Max-Age"), origin)
+		}
 	})
 
 	t.Run("no origin header - no CORS headers", func(t *testing.T) {
 		router := setupTestRouter()
 		allowedOrigins := []string{"https://example.com"}
-		router.Use(CORS(allowedOrigins, false))
+		router.Use(CORS(allowedOrigins))
 		router.GET("/test", func(c *gin.Context) {
 			c.String(200, "ok")
 		})
@@ -939,19 +903,54 @@ func TestCSRF_CookieStability(t *testing.T) {
 	})
 }
 
-// TestSmartCacheHeaders tests the smart cache headers middleware
-func TestSmartCacheHeaders(t *testing.T) {
+func TestDefaultNoCache(t *testing.T) {
 	router := setupTestRouter()
-	router.Use(SmartCacheHeaders())
+	router.Use(DefaultNoCache())
 	router.GET("/test", func(c *gin.Context) {
 		c.String(200, "ok")
 	})
 
-	req := httptest.NewRequest("GET", "/test", http.NoBody)
 	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", "/test", http.NoBody))
 
-	router.ServeHTTP(w, req)
+	assert.Equal(t, "no-cache", w.Header().Get("Cache-Control"))
+}
 
-	assert.Equal(t, 200, w.Code)
-	assert.Equal(t, "public, max-age=3600", w.Header().Get("Cache-Control"))
+func TestPublicMaxAge(t *testing.T) {
+	router := setupTestRouter()
+	router.Use(DefaultNoCache())
+	router.GET("/ok", PublicMaxAge(60), func(c *gin.Context) { c.String(200, "ok") })
+	router.GET("/redirect", PublicMaxAge(60), func(c *gin.Context) { c.Redirect(http.StatusMovedPermanently, "/ok") })
+	router.GET("/unchanged", PublicMaxAge(60), func(c *gin.Context) { c.Status(http.StatusNotModified) })
+	router.GET("/missing", PublicMaxAge(60), func(c *gin.Context) { c.String(404, "missing") })
+	router.GET("/broken", PublicMaxAge(60), func(c *gin.Context) { c.AbortWithStatus(500) })
+	router.GET("/bodyless", PublicMaxAge(60), func(c *gin.Context) { c.Status(404) })
+	router.GET("/replaced", PublicMaxAge(60), func(c *gin.Context) {
+		c.Writer.WriteHeader(404) // gin's OnlyFilesFS does this before serving the file
+		c.String(200, "file")
+	})
+	router.GET("/cookie", PublicMaxAge(60), func(c *gin.Context) {
+		c.SetCookie("k", "v", 0, "/", "", true, true)
+		c.String(200, "ok")
+	})
+	router.GET("/cookie-bodyless", PublicMaxAge(60), func(c *gin.Context) {
+		c.SetCookie("k", "v", 0, "/", "", true, true)
+		c.Status(http.StatusNoContent)
+	})
+
+	for path, want := range map[string]string{
+		"/ok":              "public, max-age=60",
+		"/redirect":        "public, max-age=60",
+		"/unchanged":       "public, max-age=60",
+		"/missing":         "no-cache",
+		"/broken":          "no-cache",
+		"/bodyless":        "no-cache",
+		"/replaced":        "public, max-age=60",
+		"/cookie":          "private, no-cache",
+		"/cookie-bodyless": "private, no-cache",
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, http.NoBody))
+		assert.Equal(t, want, w.Header().Get("Cache-Control"), path)
+	}
 }

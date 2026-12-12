@@ -2,19 +2,15 @@ package services
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/smtp"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/1mb-dev/goflow/pkg/scheduling/scheduler"
-	"github.com/1mb-dev/goflow/pkg/scheduling/workerpool"
 
 	"github.com/1mb-dev/markgo/internal/config"
 	apperrors "github.com/1mb-dev/markgo/internal/errors"
@@ -26,50 +22,36 @@ var _ EmailServiceInterface = (*EmailService)(nil)
 
 // EmailService provides email functionality.
 type EmailService struct {
-	config       config.EmailConfig
-	blogTitle    string
-	logger       *slog.Logger
-	auth         smtp.Auth
-	recentEmails map[string]time.Time
-	mutex        sync.RWMutex
-	ctx          context.Context
-	cancel       context.CancelFunc
+	config    config.EmailConfig
+	blogTitle string
+	logger    *slog.Logger
+	auth      smtp.Auth
 
-	// goflow integration
-	scheduler scheduler.Scheduler
+	smtpTimeout time.Duration
 }
 
+// smtpTimeout bounds the whole SMTP conversation, dial included. It must stay
+// below SERVER_WRITE_TIMEOUT (default 15s), or the visitor gets a cut connection
+// instead of the error response.
+const smtpTimeout = 10 * time.Second
+
 // NewEmailService creates a new EmailService instance. blogTitle is the
-// configured Blog.Title; it appears in subject prefixes and the test email
-// body so owners see their blog's identity, not the engine name.
+// configured Blog.Title; it prefixes subjects so owners see their blog's
+// identity, not the engine name.
 func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Logger) *EmailService {
 	var auth smtp.Auth
 	if cfg.Username != "" && cfg.Password != "" {
 		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	return &EmailService{
+		config:    *cfg,
+		blogTitle: blogTitle,
+		logger:    logger,
+		auth:      auth,
 
-	// Initialize goflow scheduler for email cleanup tasks
-	goflowScheduler := scheduler.New()
-	//nolint:errcheck // Ignore error: email service should continue even if scheduler fails to start
-	_ = goflowScheduler.Start()
-
-	es := &EmailService{
-		config:       *cfg,
-		blogTitle:    blogTitle,
-		logger:       logger,
-		auth:         auth,
-		recentEmails: make(map[string]time.Time),
-		ctx:          ctx,
-		cancel:       cancel,
-		scheduler:    goflowScheduler,
+		smtpTimeout: smtpTimeout,
 	}
-
-	// Setup scheduled cleanup using goflow instead of manual goroutine
-	es.setupEmailCleanupTasks()
-
-	return es
 }
 
 // SendContactMessage sends a contact form message via email
@@ -79,29 +61,14 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		return apperrors.ErrEmailNotConfigured
 	}
 
-	// Check for duplicate submission
-	msgHash := e.generateMessageHash(msg)
-	if e.isDuplicateEmail(msgHash) {
-		e.logger.Warn("Duplicate email detected, skipping send",
-			"from", msg.Email,
-			"name", msg.Name,
-			"subject", msg.Subject)
-		return fmt.Errorf("duplicate email detected")
-	}
-
-	// Mark this email as sent
-	e.markEmailSent(msgHash)
-
-	// Create email content
 	subject := e.contactSubject(msg.Subject)
 	body, err := e.generateContactEmailBody(msg)
 	if err != nil {
 		return apperrors.NewHTTPError(500, "Failed to generate email template", err)
 	}
 
-	// Send email
 	if err := e.sendEmail(e.config.To, subject, body); err != nil {
-		return err // sendEmail should return appropriate error types
+		return err
 	}
 
 	e.logger.Info("Contact form email sent successfully",
@@ -110,16 +77,6 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		"subject", msg.Subject)
 
 	return nil
-}
-
-// SendNotification sends a general notification email
-func (e *EmailService) SendNotification(to, subject, body string) error {
-	if e.config.Username == "" || e.config.Password == "" {
-		e.logger.Warn("Email credentials not configured, skipping notification")
-		return apperrors.ErrEmailNotConfigured
-	}
-
-	return e.sendEmail(to, subject, body)
 }
 
 func (e *EmailService) sendEmail(to, subject, body string) error {
@@ -142,7 +99,7 @@ func (e *EmailService) sendEmail(to, subject, body string) error {
 		"subject", subject)
 
 	// Send email
-	err = smtp.SendMail(addr, e.auth, e.config.From, []string{to}, []byte(msg))
+	err = sendMail(addr, e.config.Host, e.smtpTimeout, e.auth, e.config.From, to, []byte(msg))
 	if err != nil {
 		e.logger.Error("Failed to send email",
 			"error", err,
@@ -283,216 +240,71 @@ func (e *EmailService) generateContactEmailBody(msg *models.ContactMessage) (str
 	return buf.String(), nil
 }
 
-// TestConnection tests the email configuration
-func (e *EmailService) TestConnection() error {
-	if e.config.Username == "" || e.config.Password == "" {
-		return apperrors.ErrEmailNotConfigured
-	}
-
-	addr := fmt.Sprintf("%s:%d", e.config.Host, e.config.Port)
-
-	// Try to connect
-	client, err := smtp.Dial(addr)
-	if err != nil {
-		return apperrors.NewHTTPError(503, "Email service temporarily unavailable", err)
-	}
-	defer func() { _ = client.Close() }()
-
-	// Test authentication
-	if e.auth != nil {
-		if err := client.Auth(e.auth); err != nil {
-			return apperrors.ErrSMTPAuthFailed
-		}
-	}
-
-	e.logger.Info("Email service connection test successful")
-	return nil
-}
-
-// SendTestEmail sends a test email to verify configuration
-func (e *EmailService) SendTestEmail() error {
-	return e.sendEmail(e.config.To, e.testEmailSubject(), e.generateTestEmailBody())
-}
-
 // contactSubject formats a contact-form email subject with the blog title prefix.
 func (e *EmailService) contactSubject(msgSubject string) string {
 	return fmt.Sprintf("[%s] Contact Form: %s", e.blogTitle, msgSubject)
 }
 
-// testEmailSubject formats the subject line for the admin test email.
-func (e *EmailService) testEmailSubject() string {
-	return e.blogTitle + " Email Service Test"
+// sendMail is smtp.SendMail with one deadline over the dial and the whole
+// exchange; SendMail has none, so a server that accepts and stalls blocks it forever.
+func sendMail(addr, host string, timeout time.Duration, auth smtp.Auth, from, to string, msg []byte) error {
+	deadline := time.Now().Add(timeout)
+	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	err = conn.SetDeadline(deadline)
+	if err != nil {
+		return err
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return err
+	}
+	return converse(c, host, auth, from, to, msg)
 }
 
-func (e *EmailService) generateTestEmailBody() string {
-	return fmt.Sprintf(`
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>Email Service Test</title>
-    <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #4CAF50; color: white; padding: 20px; border-radius: 5px; text-align: center; }
-        .content { padding: 20px; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h2>✅ Email Service Test</h2>
-        </div>
-        <div class="content">
-            <p>This is a test email from %s.</p>
-            <p><strong>Timestamp:</strong> %s</p>
-            <p><strong>From:</strong> %s</p>
-            <p><strong>SMTP Host:</strong> %s:%d</p>
-            <p>If you received this email, the email service is working correctly!</p>
-        </div>
-    </div>
-</body>
-</html>`,
-		e.blogTitle,
-		time.Now().Format("January 2, 2006 at 3:04 PM MST"),
-		e.config.From,
-		e.config.Host,
-		e.config.Port)
-}
-
-// ValidateConfig validates the email configuration
-func (e *EmailService) ValidateConfig() []string {
-	var errs []string
-
-	if e.config.Host == "" {
-		errs = append(errs, "SMTP host is required")
+// converse runs SendMail's exchange: STARTTLS when offered, AUTH, one message.
+func converse(c *smtp.Client, host string, auth smtp.Auth, from, to string, msg []byte) error {
+	// Extension swallows the EHLO error; without this a stalled or refused EHLO
+	// is reported as "server doesn't support AUTH".
+	if err := c.Hello("localhost"); err != nil {
+		return err
 	}
-
-	if e.config.Port == 0 {
-		errs = append(errs, "SMTP port is required")
-	}
-
-	if e.config.Username == "" {
-		errs = append(errs, "SMTP username is required")
-	}
-
-	if e.config.Password == "" {
-		errs = append(errs, "SMTP password is required")
-	}
-
-	if e.config.From == "" {
-		errs = append(errs, "From email address is required")
-	}
-
-	if e.config.To == "" {
-		errs = append(errs, "To email address is required")
-	}
-
-	// Validate email format
-	if e.config.From != "" && !e.isValidEmail(e.config.From) {
-		errs = append(errs, "From email address is invalid")
-	}
-
-	if e.config.To != "" && !e.isValidEmail(e.config.To) {
-		errs = append(errs, "To email address is invalid")
-	}
-
-	return errs
-}
-
-func (e *EmailService) isValidEmail(email string) bool {
-	// Basic email validation
-	return strings.Contains(email, "@") && strings.Contains(email, ".")
-}
-
-// generateMessageHash creates a unique hash for a contact message
-func (e *EmailService) generateMessageHash(msg *models.ContactMessage) string {
-	data := fmt.Sprintf("%s|%s|%s|%s", msg.Name, msg.Email, msg.Subject, msg.Message)
-	hash := sha256.Sum256([]byte(data))
-	return fmt.Sprintf("%x", hash)[:16] // Use first 16 chars for brevity
-}
-
-// isDuplicateEmail checks if the email was sent recently (within 5 minutes)
-func (e *EmailService) isDuplicateEmail(hash string) bool {
-	e.mutex.RLock()
-	defer e.mutex.RUnlock()
-
-	sentTime, exists := e.recentEmails[hash]
-	if !exists {
-		return false
-	}
-
-	// Consider it duplicate if sent within last 5 minutes
-	return time.Since(sentTime) < 5*time.Minute
-}
-
-// markEmailSent marks an email as sent in the recent emails map
-func (e *EmailService) markEmailSent(hash string) {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-	e.recentEmails[hash] = time.Now()
-}
-
-// setupEmailCleanupTasks configures background cleanup tasks using goflow scheduler
-func (e *EmailService) setupEmailCleanupTasks() {
-	if e.scheduler == nil {
-		return
-	}
-
-	// Email cleanup task
-	cleanupTask := workerpool.TaskFunc(func(_ context.Context) error {
-		e.performCleanup()
-		return nil
-	})
-
-	// Schedule cleanup every 10 minutes using cron format (6 fields: second, minute, hour, day, month, weekday)
-	//nolint:errcheck // Ignore error: email service should continue even if cleanup scheduling fails
-	_ = e.scheduler.ScheduleCron("email-cleanup", "0 */10 * * * *", cleanupTask)
-}
-
-// performCleanup removes old entries from the recent emails cache
-func (e *EmailService) performCleanup() {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-
-	cutoff := time.Now().Add(-10 * time.Minute)
-	cleaned := 0
-
-	for hash, sentTime := range e.recentEmails {
-		if sentTime.Before(cutoff) {
-			delete(e.recentEmails, hash)
-			cleaned++
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return err
 		}
 	}
-
-	if cleaned > 0 {
-		e.logger.Debug("Cleaned up recent emails cache",
-			"removed", cleaned,
-			"remaining", len(e.recentEmails))
+	if auth != nil {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return errors.New("smtp: server doesn't support AUTH")
+		}
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
 	}
-}
-
-// Shutdown gracefully shuts down the email service
-func (e *EmailService) Shutdown() {
-	e.logger.Info("Shutting down email service")
-
-	// Stop goflow scheduler
-	if e.scheduler != nil {
-		e.scheduler.Stop()
+	if err := c.Mail(from); err != nil {
+		return err
 	}
-
-	// Cancel context
-	e.cancel()
-}
-
-// GetConfig returns the current email configuration (without sensitive data)
-func (e *EmailService) GetConfig() map[string]any {
-	return map[string]any{
-		"host":     e.config.Host,
-		"port":     e.config.Port,
-		"from":     e.config.From,
-		"to":       e.config.To,
-		"use_ssl":  e.config.UseSSL,
-		"has_auth": e.config.Username != "" && e.config.Password != "",
+	if err := c.Rcpt(to); err != nil {
+		return err
 	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(msg)
+	if err != nil {
+		return err
+	}
+	err = w.Close()
+	if err != nil {
+		return err
+	}
+	// The server took the message at DATA's 250; a failed QUIT must not report it
+	// unsent, or the visitor resends and the owner gets two copies.
+	_ = c.Quit() //nolint:errcheck // deliberate, see above
+	return nil
 }

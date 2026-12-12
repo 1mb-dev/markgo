@@ -1,7 +1,9 @@
 package config
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -9,14 +11,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// srcDir is this package's source directory. Tests run from a scratch root
+// holding articles/, because Load's defaults (./articles, ./.env) resolve
+// against the working directory; read source files through srcDir.
+var srcDir string
+
+func TestMain(m *testing.M) {
+	os.Exit(runInScratchRoot(m))
+}
+
+func runInScratchRoot(m *testing.M) int {
+	var err error
+	if srcDir, err = os.Getwd(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	root, err := os.MkdirTemp("", "markgo-config-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	if err := os.Mkdir(filepath.Join(root, "articles"), 0o750); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := os.Chdir(root); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return m.Run()
+}
+
 func TestLoad(t *testing.T) {
 	// Clear environment variables
 	clearEnvVars()
-
-	// Create required directories for validation
-	require.NoError(t, os.MkdirAll("./articles", 0o750))
-	require.NoError(t, os.MkdirAll("./web/static", 0o750))
-	require.NoError(t, os.MkdirAll("./web/templates", 0o750))
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -60,9 +89,7 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, cfg.RateLimit.Login.Window)
 
 	// Test CORS defaults
-	assert.Empty(t, cfg.CORS.AllowedOrigins) // development adds localhost in the middleware
-	assert.Contains(t, cfg.CORS.AllowedMethods, "GET")
-	assert.Contains(t, cfg.CORS.AllowedMethods, "POST")
+	assert.Empty(t, cfg.CORS.AllowedOrigins)
 
 	// Test admin defaults (disabled by default)
 	assert.Equal(t, "", cfg.Admin.Username)
@@ -156,8 +183,6 @@ func TestLoadWithEnvironmentVariables(t *testing.T) {
 	_ = os.Setenv("RATE_LIMIT_UPLOAD_WINDOW", "10m")
 
 	_ = os.Setenv("CORS_ALLOWED_ORIGINS", "https://example.com,https://api.example.com")
-	_ = os.Setenv("CORS_ALLOWED_METHODS", "GET,POST,PUT,DELETE")
-	_ = os.Setenv("CORS_ALLOWED_HEADERS", "Content-Type,Authorization")
 
 	_ = os.Setenv("ADMIN_USERNAME", "superuser")
 	_ = os.Setenv("ADMIN_PASSWORD", "secretpassword")
@@ -225,10 +250,6 @@ func TestLoadWithEnvironmentVariables(t *testing.T) {
 	// Test CORS config
 	assert.Contains(t, cfg.CORS.AllowedOrigins, "https://example.com")
 	assert.Contains(t, cfg.CORS.AllowedOrigins, "https://api.example.com")
-	assert.Contains(t, cfg.CORS.AllowedMethods, "GET")
-	assert.Contains(t, cfg.CORS.AllowedMethods, "PUT")
-	assert.Contains(t, cfg.CORS.AllowedHeaders, "Content-Type")
-	assert.Contains(t, cfg.CORS.AllowedHeaders, "Authorization")
 
 	// Test admin config
 	assert.Equal(t, "superuser", cfg.Admin.Username)
@@ -368,7 +389,7 @@ func clearEnvVars() {
 		"EMAIL_HOST", "EMAIL_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD", "EMAIL_FROM", "EMAIL_TO", "EMAIL_USE_SSL",
 		"RATE_LIMIT_GENERAL_REQUESTS", "RATE_LIMIT_GENERAL_WINDOW", "RATE_LIMIT_CONTACT_REQUESTS", "RATE_LIMIT_CONTACT_WINDOW", "RATE_LIMIT_UPLOAD_REQUESTS", "RATE_LIMIT_UPLOAD_WINDOW",
 		"RATE_LIMIT_LOGIN_REQUESTS", "RATE_LIMIT_LOGIN_WINDOW", "TRUSTED_PROXIES",
-		"CORS_ALLOWED_ORIGINS", "CORS_ALLOWED_METHODS", "CORS_ALLOWED_HEADERS",
+		"CORS_ALLOWED_ORIGINS",
 		"ADMIN_USERNAME", "ADMIN_PASSWORD",
 		"BLOG_TITLE", "BLOG_DESCRIPTION", "BLOG_AUTHOR", "BLOG_AUTHOR_EMAIL", "BLOG_LANGUAGE", "BLOG_THEME", "BLOG_POSTS_PER_PAGE",
 		"UPLOAD_PATH", "UPLOAD_MAX_SIZE",
@@ -582,5 +603,24 @@ func TestLoad_TrustedProxies(t *testing.T) {
 
 		_, err := Load()
 		require.Error(t, err)
+		assert.Contains(t, err.Error(), `"garbage"`, "the error names the entry")
 	})
+}
+
+func TestSecureCookies(t *testing.T) {
+	for _, tc := range []struct {
+		env, baseURL string
+		want         bool
+	}{
+		{"development", "http://localhost:3000", false},
+		{"development", "https://blog.example", true},
+		{"development", "HTTPS://blog.example", true},
+		{"production", "http://localhost:3000", true},
+		{"test", "http://localhost:3000", true},
+	} {
+		c := &Config{Environment: tc.env, BaseURL: tc.baseURL}
+		if got := c.SecureCookies(); got != tc.want {
+			t.Errorf("SecureCookies(%s, %s)=%v want %v", tc.env, tc.baseURL, got, tc.want)
+		}
+	}
 }

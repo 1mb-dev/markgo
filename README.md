@@ -73,6 +73,7 @@ See [Configuration Guide](docs/configuration.md) for all options.
 
 **Docker:**
 ```bash
+cp .env.example .env    # edit with production values
 docker compose up -d
 ```
 

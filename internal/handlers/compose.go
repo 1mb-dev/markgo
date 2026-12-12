@@ -1,8 +1,6 @@
 package handlers
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +10,7 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 
 	apperrors "github.com/1mb-dev/markgo/internal/errors"
+	"github.com/1mb-dev/markgo/internal/middleware"
 	"github.com/1mb-dev/markgo/internal/models"
 	"github.com/1mb-dev/markgo/internal/services"
 	articlepkg "github.com/1mb-dev/markgo/internal/services/article"
@@ -171,25 +170,13 @@ func csrfToken(c *gin.Context) string {
 	return ""
 }
 
-// refreshCSRFToken generates a new CSRF token and sets the cookie.
-// Used when re-rendering a form after a POST validation error.
-// Aborts with 500 if token generation fails (crypto/rand failure is a system emergency).
+// refreshCSRFToken mints a new CSRF token for a form re-rendered after a POST
+// validation error. The token must reach the gin context as well as the cookie:
+// injectAuthState renders the context token, so a cookie-only refresh renders a
+// stale one. Aborts with 500 if token generation fails.
 func refreshCSRFToken(c *gin.Context) string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return ""
-	}
-	token := hex.EncodeToString(b)
-	var isSecure bool
-	if secureCookie, exists := c.Get("csrf_secure"); exists {
-		if v, ok := secureCookie.(bool); ok {
-			isSecure = v
-		}
-	}
-	c.SetSameSite(http.SameSiteStrictMode)
-	c.SetCookie("_csrf", token, 3600, "", "", isSecure, true)
-	return token
+	middleware.GenerateCSRFToken(c, c.GetBool("csrf_secure"))
+	return csrfToken(c)
 }
 
 // HandleEdit processes the edit form submission.

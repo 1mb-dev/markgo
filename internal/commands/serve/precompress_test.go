@@ -38,14 +38,14 @@ func testFS() fstest.MapFS {
 func newStaticRouter(fsys fstest.MapFS, version string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	// SmartCacheHeaders mirrors production: it sets Cache-Control: max-age=3600
-	// globally before the handler runs, so every Cache-Control: no-cache
-	// assertion below proves precompressedStatic *overrides* it, not just sets it.
-	r.Use(middleware.SmartCacheHeaders())
+	// Mirrors production: PublicMaxAge sets public, max-age=3600 before the
+	// handler runs, so every Cache-Control: no-cache assertion below proves
+	// precompressedStatic *overrides* it, not just sets it.
+	r.Use(middleware.DefaultNoCache())
 	r.Use(middleware.DiscardBodyOnHEAD())
 	table := buildPrecompressTable(fsys, version, discardLogger())
 	g := r.Group("/static")
-	g.Use(precompressedStatic(table, nil)) // embedded-only: no overlay
+	g.Use(middleware.PublicMaxAge(publicMaxAge), precompressedStatic(table, nil)) // embedded-only: no overlay
 	g.StaticFS("/", &gin.OnlyFilesFS{FileSystem: http.FS(fsys)})
 	return r
 }
@@ -57,12 +57,12 @@ func newStaticRouter(fsys fstest.MapFS, version string) *gin.Engine {
 func newOverlayStaticRouter(embedded, local fstest.MapFS, version string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(middleware.SmartCacheHeaders())
+	r.Use(middleware.DefaultNoCache())
 	r.Use(middleware.DiscardBodyOnHEAD())
 	table := buildPrecompressTable(embedded, version, discardLogger())
 	overlay := newOverlayFS(http.FS(local), http.FS(embedded), discardLogger())
 	g := r.Group("/static")
-	g.Use(precompressedStatic(table, overlay))
+	g.Use(middleware.PublicMaxAge(publicMaxAge), precompressedStatic(table, overlay))
 	g.StaticFS("/", &gin.OnlyFilesFS{FileSystem: overlay})
 	return r
 }
@@ -322,9 +322,9 @@ func TestPrecompressedStatic_FallThroughForNonTableFiles(t *testing.T) {
 		if got := w.Header().Values("Vary"); len(got) != 0 {
 			t.Errorf("%s must not get Vary from the precompress handler, got %q", p, got)
 		}
-		// Fall-through keeps the global SmartCacheHeaders value (not overridden).
+		// Fall-through keeps the group's PublicMaxAge value (not overridden).
 		if got := w.Header().Get("Cache-Control"); got != "public, max-age=3600" {
-			t.Errorf("%s Cache-Control=%q want global max-age=3600", p, got)
+			t.Errorf("%s Cache-Control=%q want public, max-age=3600", p, got)
 		}
 	}
 }
@@ -447,9 +447,9 @@ func TestPrecompressedStatic_OverlayNonENOENTFallsThrough(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(middleware.SmartCacheHeaders())
+	r.Use(middleware.DefaultNoCache())
 	g := r.Group("/static")
-	g.Use(precompressedStatic(table, overlay))
+	g.Use(middleware.PublicMaxAge(publicMaxAge), precompressedStatic(table, overlay))
 	g.StaticFS("/", &gin.OnlyFilesFS{FileSystem: overlay})
 
 	w := req(r, http.MethodGet, "/static/css/main.css", map[string]string{"Accept-Encoding": "br"})

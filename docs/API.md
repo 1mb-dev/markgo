@@ -48,7 +48,7 @@
 
 | Path | Description |
 |------|-------------|
-| `/static/*` | CSS, JS, images, fonts. Cached with `Cache-Control: public, max-age=3600`. |
+| `/static/*` | CSS, JS, images, fonts. Images and fonts: `Cache-Control: public, max-age=3600`. Embedded CSS and JS: `no-cache` with a build-version ETag. |
 | `/favicon.ico` | Favicon. |
 | `/sw.js` | Service Worker (served from root for scope). |
 
@@ -101,7 +101,7 @@ Require authentication (soft auth). NoCache middleware.
 
 ## Debug Routes
 
-Only available when `ENVIRONMENT=development`. Require hard session auth.
+Only available when `ENVIRONMENT=development` and `ADMIN_USERNAME` + `ADMIN_PASSWORD` are set. Require hard session auth.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -139,4 +139,4 @@ Responses: 200 (success), 400 (validation), 429 (rate limited).
 
 **CSRF**: Double-submit cookie on login and compose routes. Token in cookie (`_csrf`, HttpOnly, SameSite=Strict) and form field/header (`_csrf` / `X-CSRF-Token`). 1-hour expiry.
 
-**Authentication**: Session cookie (`_session`), 7-day expiry, HttpOnly, SameSite=Strict, Secure in production.
+**Authentication**: Session cookie (`_session`), 7-day expiry, HttpOnly, SameSite=Strict. Both cookies are Secure unless `ENVIRONMENT=development` and `BASE_URL` is http.

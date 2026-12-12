@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,34 +55,6 @@ func TestEmailService_SendContactMessage_NoCredentials(t *testing.T) {
 		err := service.SendContactMessage(msg)
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "email credentials not configured")
-	}
-}
-
-func TestEmailService_SendNotification_NoCredentials(t *testing.T) {
-	cfg := config.EmailConfig{Host: "smtp.example.com", Port: 587, From: "a@b.com", To: "c@d.com"}
-	service := newTestEmailService(&cfg)
-	err := service.SendNotification("c@d.com", "Subject", "Body")
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "email credentials not configured")
-}
-
-func TestEmailService_TestConnection_NoCredentials(t *testing.T) {
-	tests := []struct {
-		name   string
-		config config.EmailConfig
-	}{
-		{"no credentials", config.EmailConfig{Host: "smtp.example.com", Port: 587}},
-		{"empty username", config.EmailConfig{Host: "smtp.example.com", Port: 587, Password: "p"}},
-		{"empty password", config.EmailConfig{Host: "smtp.example.com", Port: 587, Username: "u"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			service := newTestEmailService(&tt.config)
-			err := service.TestConnection()
-			assert.Error(t, err)
-			assert.Contains(t, err.Error(), "email credentials not configured")
-		})
 	}
 }
 
@@ -144,19 +115,6 @@ func TestEmailService_GenerateContactEmailBody(t *testing.T) {
 	assert.Contains(t, body, "New Contact Form Submission")
 }
 
-func TestEmailService_GenerateTestEmailBody(t *testing.T) {
-	cfg := config.EmailConfig{Host: "smtp.example.com", Port: 587, From: "a@b.com"}
-	service := newTestEmailService(&cfg)
-
-	body := service.generateTestEmailBody()
-	assert.Contains(t, body, "<!DOCTYPE html>")
-	assert.Contains(t, body, "Email Service Test")
-	assert.Contains(t, body, cfg.From)
-	assert.Contains(t, body, cfg.Host)
-	assert.Contains(t, body, testBlogTitle, "test email body should carry blog title")
-	assert.NotContains(t, body, "markgo", "engine name should not leak into test email body")
-}
-
 func TestEmailService_ContactSubject(t *testing.T) {
 	cases := []struct {
 		blogTitle string
@@ -175,94 +133,4 @@ func TestEmailService_ContactSubject(t *testing.T) {
 			assert.Equal(t, tc.want, svc.contactSubject(tc.input))
 		})
 	}
-}
-
-func TestEmailService_TestEmailSubject(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	cases := map[string]string{
-		"TestBlog":        "TestBlog Email Service Test",
-		"notes.1mb.dev":   "notes.1mb.dev Email Service Test",
-		"My Awesome Blog": "My Awesome Blog Email Service Test",
-	}
-	for title, want := range cases {
-		svc := NewEmailService(&config.EmailConfig{}, title, logger)
-		assert.Equal(t, want, svc.testEmailSubject(), "blogTitle=%q", title)
-	}
-}
-
-func TestEmailService_ValidateConfig(t *testing.T) {
-	tests := []struct {
-		name           string
-		config         config.EmailConfig
-		expectedErrors []string
-	}{
-		{
-			"valid config",
-			config.EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "u@g.com", Password: "p", From: "u@g.com", To: "r@g.com"},
-			[]string{},
-		},
-		{
-			"empty config",
-			config.EmailConfig{},
-			[]string{"SMTP host is required", "SMTP port is required", "SMTP username is required", "SMTP password is required", "From email address is required", "To email address is required"},
-		},
-		{
-			"invalid emails",
-			config.EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "u@g.com", Password: "p", From: "invalid", To: "invalid"},
-			[]string{"From email address is invalid", "To email address is invalid"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			service := newTestEmailService(&tt.config)
-			errs := service.ValidateConfig()
-			assert.Equal(t, len(tt.expectedErrors), len(errs))
-			for _, expected := range tt.expectedErrors {
-				assert.True(t, slices.Contains(errs, expected), "missing: %s", expected)
-			}
-		})
-	}
-}
-
-func TestEmailService_IsValidEmail(t *testing.T) {
-	service := newTestEmailService(&config.EmailConfig{})
-	tests := []struct {
-		email string
-		valid bool
-	}{
-		{"test@example.com", true},
-		{"user@domain.org", true},
-		{"name.surname@company.co.uk", true},
-		{"invalid-email", false},
-		{"@domain.com", true}, // basic validation: has @ and .
-		{"user@", false},
-		{"", false},
-		{"user@domain", false},
-		{"user.domain.com", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.email, func(t *testing.T) {
-			assert.Equal(t, tt.valid, service.isValidEmail(tt.email))
-		})
-	}
-}
-
-func TestEmailService_GetConfig(t *testing.T) {
-	cfg := config.EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "u@g.com", Password: "p", From: "u@g.com", To: "r@g.com", UseSSL: true}
-	service := newTestEmailService(&cfg)
-	m := service.GetConfig()
-
-	assert.Equal(t, cfg.Host, m["host"])
-	assert.Equal(t, cfg.Port, m["port"])
-	assert.Equal(t, cfg.From, m["from"])
-	assert.Equal(t, cfg.To, m["to"])
-	assert.Equal(t, true, m["has_auth"])
-
-	// sensitive data not exposed
-	_, hasUsername := m["username"]
-	_, hasPassword := m["password"]
-	assert.False(t, hasUsername)
-	assert.False(t, hasPassword)
 }

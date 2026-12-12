@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -33,7 +35,15 @@ import (
 
 const (
 	envDevelopment = "development"
+	// publicMaxAge is the shared-cache lifetime for the routes that opt in.
+	publicMaxAge = 3600
 )
+
+// listenAddr joins BIND_ADDRESS and PORT; an IPv6 literal needs the brackets
+// that ":%d"-style formatting never adds. An empty address listens on all interfaces.
+func listenAddr(cfg *config.Config) string {
+	return net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Port))
+}
 
 // Run starts the MarkGo HTTP server.
 func Run(args []string) {
@@ -52,7 +62,6 @@ func Run(args []string) {
 
 	var logger *slog.Logger
 	var server *http.Server
-	var templateService *services.TemplateService
 
 	// Cleanup function for graceful shutdown
 	cleanup := func() {
@@ -101,7 +110,7 @@ func Run(args []string) {
 	// Initialize services and configure router
 	var router *gin.Engine
 	var sessionStore *middleware.SessionStore
-	router, templateService, sessionStore, err = setupServer(cfg, logger)
+	router, sessionStore, err = setupServer(cfg, logger)
 	if err != nil {
 		apperrors.HandleCLIError(
 			apperrors.NewCLIError("server setup", "Failed to set up server", err, 1),
@@ -111,8 +120,8 @@ func Run(args []string) {
 
 	// Create HTTP server
 	server = &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Port),
-		Handler:      router,
+		Addr:         listenAddr(cfg),
+		Handler:      serverHandler(router),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,
 		IdleTimeout:  cfg.Server.IdleTimeout,
@@ -122,6 +131,7 @@ func Run(args []string) {
 	go func() {
 		logger.Info("Starting MarkGo server",
 			"port", cfg.Port,
+			"bind_address", cfg.BindAddress,
 			"environment", cfg.Environment,
 			"version", constants.AppVersion)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -144,11 +154,6 @@ func Run(args []string) {
 	defer cancel()
 
 	cleanups := []func(){
-		func() {
-			if templateService != nil {
-				templateService.Shutdown()
-			}
-		},
 		func() {
 			if sessionStore != nil {
 				sessionStore.Shutdown()
@@ -189,11 +194,11 @@ func gracefulShutdown(
 	return err
 }
 
-func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *services.TemplateService, *middleware.SessionStore, error) {
+func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *middleware.SessionStore, error) {
 	// Initialize services
 	articleService, err := services.NewArticleService(cfg.ArticlesPath, cfg.Upload.Path, logger)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("article service: %w", err)
+		return nil, nil, fmt.Errorf("article service: %w", err)
 	}
 
 	go runOrphanSweep(cfg, articleService, logger)
@@ -238,17 +243,17 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 	// TRUSTED_PROXIES, and the ProxyTrustWarning detector below catches them.
 	trustedProxies := middleware.EffectiveTrustedProxies(cfg.TrustedProxies)
 	if err = router.SetTrustedProxies(trustedProxies); err != nil {
-		return nil, nil, nil, fmt.Errorf("set trusted proxies: %w", err)
+		return nil, nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 
 	// Initialize template service
 	templateService, err := services.NewTemplateService(cfg.TemplatesPath, cfg)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("template service: %w", err)
+		return nil, nil, fmt.Errorf("template service: %w", err)
 	}
 
 	if err := setupTemplates(router, templateService); err != nil {
-		return nil, nil, nil, fmt.Errorf("template setup: %w", err)
+		return nil, nil, fmt.Errorf("template setup: %w", err)
 	}
 
 	// Log rate limiting configuration, including the client-IP keying posture so
@@ -275,8 +280,8 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 		middleware.RecoveryWithErrorHandler(logger),
 		middleware.Logger(logger),
 		middleware.Performance(logger),
-		middleware.SmartCacheHeaders(),
-		middleware.CORS(cfg.CORS.AllowedOrigins, cfg.Environment == envDevelopment),
+		middleware.DefaultNoCache(),
+		middleware.CORS(cfg.CORS.AllowedOrigins),
 		middleware.Security(cfg),
 		middleware.RateLimit(cfg.RateLimit.General.Requests, cfg.RateLimit.General.Window),
 		middleware.ErrorHandler(logger),
@@ -304,7 +309,7 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 
 	// Initialize session store for admin authentication
 	sessionStore := middleware.NewSessionStore()
-	secureCookie := cfg.Environment != envDevelopment
+	secureCookie := cfg.SecureCookies()
 
 	// Initialize handlers
 	h := handlers.New(&handlers.Config{
@@ -328,10 +333,10 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 
 	// Session awareness on all routes (sets authenticated=true when valid session exists)
 	// Must come after session store init, before route setup
-	router.Use(middleware.SessionAware(sessionStore, secureCookie))
+	router.Use(middleware.SessionAware(sessionStore))
 
 	setupRoutes(router, h, sessionStore, secureCookie, cfg, logger)
-	return router, templateService, sessionStore, nil
+	return router, sessionStore, nil
 }
 
 func configureGinMode(cfg *config.Config, logger *slog.Logger) {
@@ -389,7 +394,7 @@ func mountStatic(router *gin.Engine, staticSub fs.FS, cfg *config.Config, logger
 	// ETag instead of dropping the whole tree to uncompressed (#128).
 	table := buildPrecompressTable(staticSub, swCacheVersion(constants.AppVersion), logger)
 	staticGroup := router.Group(staticURLPrefix)
-	staticGroup.Use(precompressedStatic(table, overlay))
+	staticGroup.Use(middleware.PublicMaxAge(publicMaxAge), precompressedStatic(table, overlay))
 	staticGroup.StaticFS("/", &gin.OnlyFilesFS{FileSystem: staticFS})
 }
 
@@ -463,7 +468,7 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 	if dirExists(cfg.StaticPath) {
 		swLocalFS = http.Dir(cfg.StaticPath)
 	}
-	registerGET(router, "/sw.js", serveSwJs(swLocalFS, swBody, swModTime, logger))
+	registerGET(router, "/sw.js", middleware.PublicMaxAge(publicMaxAge), serveSwJs(swLocalFS, swBody, swModTime, logger))
 	// Uploaded assets — filesystem only, never embedded
 	if cfg.Upload.Path != "" {
 		if err := os.MkdirAll(cfg.Upload.Path, 0o755); err != nil { //nolint:gosec // upload dir needs to be accessible
@@ -482,7 +487,7 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 		// Security headers: nosniff prevents browsers from MIME-sniffing HTML
 		// inside benign extensions; attachment forces download instead of inline render.
 		uploadsGroup := router.Group("/uploads")
-		uploadsGroup.Use(func(c *gin.Context) {
+		uploadsGroup.Use(middleware.PublicMaxAge(publicMaxAge), func(c *gin.Context) {
 			c.Header("X-Content-Type-Options", "nosniff")
 			ext := strings.ToLower(filepath.Ext(c.Request.URL.Path))
 			switch ext {
@@ -497,17 +502,17 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 	}
 
 	// Redirect legacy /favicon.ico to SVG favicon
-	registerGET(router, "/favicon.ico", func(c *gin.Context) {
+	registerGET(router, "/favicon.ico", middleware.PublicMaxAge(publicMaxAge), func(c *gin.Context) {
 		c.Redirect(http.StatusMovedPermanently, "/static/img/favicon.svg")
 	})
-	registerGET(router, "/robots.txt", h.Syndication.RobotsTxt)
-	registerGET(router, "/humans.txt", h.Syndication.HumansTxt)
+	registerGET(router, "/robots.txt", middleware.PublicMaxAge(publicMaxAge), h.Syndication.RobotsTxt)
+	registerGET(router, "/humans.txt", middleware.PublicMaxAge(publicMaxAge), h.Syndication.HumansTxt)
 
 	// Health check, manifest, offline (public — used by uptime probes + PWA)
 	// /metrics moved into the admin group (line ~419) — it returns admin-tier
 	// data (memory, goroutines, environment) and must not be public.
 	registerGET(router, "/health", h.Health.Health)
-	registerGET(router, "/manifest.json", h.Health.Manifest)
+	registerGET(router, "/manifest.json", middleware.PublicMaxAge(publicMaxAge), h.Health.Manifest)
 	registerGET(router, "/offline", h.Health.Offline)
 
 	// Public routes
@@ -617,16 +622,12 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 		}
 	}
 
-	// Debug endpoints (development only)
-	if cfg.Environment == envDevelopment {
+	// Debug endpoints: development only, and never without admin credentials.
+	// ENVIRONMENT defaults to development, so the environment alone gates nothing.
+	if cfg.Environment == envDevelopment && cfg.Admin.Username != "" && cfg.Admin.Password != "" {
 		debugGroup := router.Group("/debug")
-
-		if cfg.Admin.Username != "" && cfg.Admin.Password != "" {
-			debugGroup.Use(middleware.SessionAuth(sessionStore))
-			logger.Info("Debug endpoints enabled with authentication", "environment", cfg.Environment)
-		} else {
-			logger.Warn("Debug endpoints enabled WITHOUT authentication - configure ADMIN_USERNAME/PASSWORD for security")
-		}
+		debugGroup.Use(middleware.SessionAuth(sessionStore), middleware.NoCache())
+		logger.Info("Debug endpoints enabled with authentication", "environment", cfg.Environment)
 
 		debugGroup.GET("/memory", h.Admin.Debug)
 		debugGroup.GET("/runtime", h.Admin.Debug)

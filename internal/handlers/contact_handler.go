@@ -63,7 +63,6 @@ func (h *ContactHandler) Submit(c *gin.Context) {
 			})
 			return
 		}
-
 		h.handleError(c, err, "Failed to send contact message")
 		return
 	}

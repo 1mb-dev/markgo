@@ -23,8 +23,8 @@ git config core.hooksPath .githooks
 Runs before every commit to catch issues early:
 
 1. **🔐 Secret Detection**
-   - Scans for potential passwords, tokens, secrets
-   - Prevents accidental credential commits
+   - Scans the staged files with [gitleaks](https://github.com/gitleaks/gitleaks), which must be installed (`brew install gitleaks`); the hook refuses to commit without it
+   - A reviewed false positive goes in `.gitleaksignore` by the fingerprint the hook prints
 
 2. **✨ Code Formatting (gofmt)**
    - Ensures all Go code is properly formatted
@@ -97,11 +97,8 @@ Run: gofmt -w .
 ### Hook not running
 
 ```bash
-# Check if hook is executable
-ls -l .git/hooks/pre-commit
-
-# Make it executable
-chmod +x .git/hooks/pre-commit
+# Should print .githooks
+git config core.hooksPath
 
 # Or re-run setup
 ./.githooks/setup.sh
@@ -127,26 +124,17 @@ If the hook blocks a legitimate commit:
 
 ### Updating hooks
 
-1. Edit files in `.githooks/`
-2. Run `./.githooks/setup.sh` to reinstall
-3. Or if using `core.hooksPath`, changes apply immediately
+Edit files in `.githooks/`; with `core.hooksPath` set, changes apply immediately.
 
 ### Adding new hooks
 
 1. Create new hook file in `.githooks/`
 2. Make it executable: `chmod +x .githooks/hook-name`
-3. Update `setup.sh` to install it
-4. Document it in this README
+3. Document it in this README
 
 ## CI Integration
 
-These hooks mirror the CI checks, ensuring:
-
-- Local environment = CI environment
-- No surprises in CI
-- Fast feedback loop
-
-If the hooks pass locally, CI will pass too.
+These hooks run a subset of the CI checks for fast feedback. CI also runs lint, race tests, coverage and security scans.
 
 ## Resources
 

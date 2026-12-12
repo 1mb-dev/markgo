@@ -11,6 +11,8 @@ cp .env.example .env    # edit with production values
 docker compose up -d
 ```
 
+Compose runs with `ENVIRONMENT=production`, so cookies are Secure: set `BASE_URL` to the public https URL and serve it through a TLS proxy (see [Reverse Proxy](#reverse-proxy)). Browsers refuse Secure cookies over plain http (Chrome and Firefox exempt localhost), so admin login fails there.
+
 The Dockerfile uses multi-stage build (golang-alpine → scratch). The image contains only the binary, templates, static assets, and articles.
 
 ## Binary + systemd
@@ -24,7 +26,7 @@ scp build/markgo-linux-amd64 server:/usr/local/bin/markgo
 
 # Create service user
 sudo useradd --system --no-create-home --shell /bin/false markgo
-sudo mkdir -p /opt/markgo/{articles,web,logs}
+sudo mkdir -p /opt/markgo/{articles,uploads,web,logs}
 sudo chown -R markgo:markgo /opt/markgo
 
 # Install systemd unit
@@ -51,7 +53,6 @@ LOG_OUTPUT=file
 LOG_FILE=/opt/markgo/logs/markgo.log
 
 CACHE_TTL=24h
-CORS_ALLOWED_ORIGINS=https://yourdomain.com
 EOF
 
 sudo chown markgo:markgo /opt/markgo/.env

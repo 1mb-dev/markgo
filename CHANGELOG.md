@@ -5,6 +5,81 @@ All notable changes to MarkGo will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.32.0] - 2026-12-12
+
+### Upgrading from 3.31.2
+
+- Delete `CORS_ALLOWED_METHODS` and `CORS_ALLOWED_HEADERS` from `.env`; nothing reads
+  them. Each `CORS_ALLOWED_ORIGINS` entry is now checked at boot: `*`, `null`, wildcard
+  hosts, paths, userinfo, queries, fragments, IPv6 zones, non-ASCII hosts and malformed
+  ports stop startup with an error naming the entry.
+- systemd: copy `deployments/etc/systemd/system/markgo.service` over the installed unit
+  and run `systemctl daemon-reload`. Under the old unit `ProtectSystem=strict` leaves
+  `articles/` and `uploads/` read-only. The unit creates `uploads/`; `articles/` and
+  `logs/` must exist.
+- docker compose: the container is now `markgo` (was `markgo-app`), and the nginx service,
+  the `logs` volume and the network are gone. Run `docker compose up -d --remove-orphans`,
+  or the old nginx container keeps ports 80 and 443. The file needs Compose 2.24 or newer.
+- With `BASE_URL` set to https, cookies are `Secure` even in development, so a plain-http
+  local run with that `BASE_URL` cannot log in or submit forms. Use an http `BASE_URL`
+  locally.
+- Rolling back to 3.31.x ignores `BIND_ADDRESS` and listens on all interfaces. Firewall
+  the port first if you rely on it.
+
+### Security
+
+- Responses default to `Cache-Control: no-cache`. Static assets, uploads, `sw.js`,
+  `favicon.ico`, `robots.txt`, `humans.txt` and `manifest.json` stay
+  `public, max-age=3600` unless the response sets a cookie (`private, no-cache`) or is an
+  error (`no-cache`). A shared cache kept public responses whole, `Set-Cookie` and
+  error statuses included, and replayed them to every visitor.
+- Cookies are `Secure` whenever `BASE_URL` is https. `ENVIRONMENT` defaults to
+  development, so an https site that never set it sent cookies without `Secure`.
+- Trailing-slash redirects ignore `X-Forwarded-Prefix` and an absolute-form request's
+  scheme and host. Either could send the redirect to another site.
+- The login redirect target rejects backslashes and control characters, which some
+  browsers read as `//` and so as another host.
+- `/debug` mounts only in development with admin credentials set, behind login. 3.31.2
+  served it, pprof included, to anyone when no admin credentials were set, and
+  `ENVIRONMENT` defaults to development.
+- The `_csrf` cookie is set only on pages that render its token. 3.31.2 set it on every
+  unauthenticated GET, static assets included, which a shared cache replays to every
+  visitor.
+- CORS no longer answers preflights, so a cross-origin JSON POST from another site fails;
+  same-origin pages are unaffected. Development no longer allows localhost:3000 and :3001
+  by default, which replaces the 3.31.2 note.
+- The pre-commit hook scans staged content with gitleaks, using the staged
+  `.gitleaksignore`, and refuses to commit without gitleaks installed. This replaces the
+  3.31.2 hook note.
+- The release workflow grants `contents: write` to the release job only.
+
+### Added
+
+- `BIND_ADDRESS` sets the listen interface: an IP literal, or unset for all interfaces.
+  `--health-check` probes it and reads `.env` as `serve` does.
+
+### Changed
+
+- `docker compose` runs the production image on 8080, with `ENVIRONMENT`, `PORT` and
+  `BIND_ADDRESS` fixed whatever `.env` says. Serve it behind TLS with an https
+  `BASE_URL`. `docker-compose.override.yml`, `Dockerfile.dev` and the unused pre-commit
+  framework config are deleted, which replaces the 3.31.2 `Dockerfile.dev` note.
+- The contact form's SMTP exchange is bounded at 10 seconds and a failure answers 500.
+  `net/smtp` sets no deadline, so a server that accepted and then stalled held the request
+  open. Port 465 (implicit TLS) still does not work and now fails after 10 seconds;
+  `EMAIL_USE_SSL` is read but unused.
+- The contact form sends a resubmitted message again. 3.31.2 marked a message sent before
+  trying, so a visitor whose send failed got an error on every retry for 5 minutes.
+- A stale session cookie is no longer cleared on a 401. The clear was the one cookie
+  written without `Secure`, and a stale token fails validation anyway.
+
+### Fixed
+
+- The contact form shows its success message. It checked for a `success` field the server
+  never sent.
+- An edited post renders its edit. The template render cache keyed on the printed page
+  data, where a post is a pointer, so it served the page from before the edit.
+
 ## [3.31.2] - 2026-12-12
 
 ### Security

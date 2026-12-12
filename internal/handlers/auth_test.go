@@ -35,6 +35,9 @@ func TestSanitizeNext(t *testing.T) {
 		{"no leading slash", "evil.com", "/admin"},
 		{"scheme in path", "/foo://bar", "/admin"},
 		{"javascript scheme", "javascript:alert(1)", "/admin"},
+		{"backslash as second slash", "/\\evil.com", "/admin"},
+		{"tab before second slash", "/\t/evil.com", "/admin"},
+		{"newline before second slash", "/\n/evil.com", "/admin"},
 	}
 
 	for _, tt := range tests {

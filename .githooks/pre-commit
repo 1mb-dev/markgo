@@ -15,29 +15,41 @@ NC='\033[0m' # No Color
 # Track if any check fails
 FAILED=0
 
-# 1. Security check - detect potential secrets
+# 1. Secrets: gitleaks scans the staged blobs, copied out with checkout-index. Reading
+# `git diff` instead lets diff config (color, textconv, -diff, external drivers) and binary
+# detection hide content from the scan. Renames are scanned as whole files.
 echo "🔐 Checking for secrets..."
-patterns="password\s*[=:]\s*['\"][^'\"]{8,}['\"]|secret\s*[=:]\s*['\"][^'\"]{16,}['\"]|token\s*[=:]\s*['\"][^'\"]{20,}['\"]"
-# Scan only added lines, read from hunk bodies (`^+[^+]` would skip added content starting
-# with `+`), with `${{ ... }}` expressions stripped so a workflow's secret reference is not a hit.
-# -z: without it non-ASCII paths come back quoted and match nothing. A rename is diffed with
-# both paths so only its added lines are read; the new path alone reads as a whole new file.
-# A copy record carries two paths, like a rename. --no-ext-diff, --no-color, --no-textconv,
-# --text and --literal-pathspecs keep user diff config, binary detection and a name starting
-# with `:` from emptying the scan; T covers a symlink turned into a file.
-# `|| true`: the loop's status is its last grep's, and set -e would exit on it silently.
-hits=$(git diff --cached --name-status -z --no-color --diff-filter=ACMRT |
-    while IFS= read -r -d '' st && IFS= read -r -d '' f; do
-        paths=("$f")
-        if [[ $st == [RC]* ]]; then IFS= read -r -d '' f; paths+=("$f"); fi
-        git --literal-pathspecs diff --cached --no-ext-diff --no-color --no-textconv --text -U0 -M -- "${paths[@]}" | awk '/^@@/ { body = 1; next } body && /^\+/' |
-            sed 's/\${{[^}]*}}//g' | grep -qE "$patterns" && echo "$f"
-    done || true)
-if [ -n "$hits" ]; then
-    echo "$hits"
-    echo -e "${RED}✗ Potential secrets detected in commit${NC}"
-    echo "Review files and remove sensitive data"
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo -e "${RED}✗ gitleaks is not installed${NC}"
+    echo "Install it (brew install gitleaks, or https://github.com/gitleaks/gitleaks#installing) and commit again."
+    echo "--no-verify skips this check; CI scans for secrets only after the branch is pushed."
+    exit 1
+fi
+scan_dir=$(mktemp -d)
+trap 'rm -rf "$scan_dir"' EXIT
+if ! (set -o pipefail
+    git diff --cached --name-only -z --no-renames --diff-filter=ACMRT |
+        git checkout-index --prefix="$scan_dir/" -z --stdin); then
+    echo -e "${RED}✗ Could not copy the staged files for the secret scan${NC}"
     FAILED=1
+else
+    # The index copy, as CI will see it: a working-tree edit must not hide a staged secret.
+    # Regular files only: checkout-index writes a staged symlink as a link, which the
+    # redirect below and gitleaks would both follow.
+    ignore_mode=$(git ls-files -s -- .gitleaksignore | cut -d' ' -f1)
+    case "$ignore_mode" in
+        "") ;;
+        100644|100755) git cat-file blob :.gitleaksignore > "$scan_dir/.gitleaksignore" ;;
+        *)
+            echo -e "${RED}✗ .gitleaksignore must be a regular file${NC}"
+            FAILED=1
+            ;;
+    esac
+    if ! (cd "$scan_dir" && gitleaks dir --no-banner --redact --verbose --log-level warn .); then
+        echo -e "${RED}✗ Potential secrets detected in staged files${NC}"
+        echo "Remove them, or add a reviewed fingerprint to .gitleaksignore"
+        FAILED=1
+    fi
 fi
 
 # 2. Go formatting check

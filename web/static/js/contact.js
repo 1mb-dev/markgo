@@ -134,7 +134,7 @@ export function init() {
             skipCSRF: true,
         })
             .then((result) => {
-                if (result.ok && result.data.success) {
+                if (result.ok) {
                     showToast(result.data.message || 'Message sent!', 'success');
                     contactForm.reset();
                 } else {

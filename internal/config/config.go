@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/joho/godotenv"
 
@@ -32,6 +33,7 @@ const (
 type Config struct {
 	Environment   string `json:"environment"`
 	Port          int    `json:"port"`
+	BindAddress   string `json:"bind_address"`
 	ArticlesPath  string `json:"articles_path"`
 	StaticPath    string `json:"static_path"`
 	TemplatesPath string `json:"templates_path"`
@@ -141,8 +143,6 @@ type RateLimit struct {
 // CORSConfig holds CORS-related configuration options.
 type CORSConfig struct {
 	AllowedOrigins []string `json:"allowed_origins"`
-	AllowedMethods []string `json:"allowed_methods"`
-	AllowedHeaders []string `json:"allowed_headers"`
 }
 
 // AdminConfig holds admin authentication configuration.
@@ -263,7 +263,14 @@ func Load() (*Config, error) {
 	trustedProxies, err := parseTrustedProxies(trustedProxiesRaw)
 	if err != nil {
 		return nil, apperrors.NewConfigError("trusted_proxies", trustedProxiesRaw,
-			"Invalid TRUSTED_PROXIES (expect comma-separated CIDRs and/or bare IPs)", err)
+			fmt.Sprintf("Invalid TRUSTED_PROXIES: %v (expect comma-separated CIDRs and/or bare IPs)", err), err)
+	}
+
+	corsOriginsRaw := getEnv("CORS_ALLOWED_ORIGINS", "")
+	corsOrigins, err := parseOrigins(corsOriginsRaw)
+	if err != nil {
+		return nil, apperrors.NewConfigError("cors_allowed_origins", corsOriginsRaw,
+			fmt.Sprintf("Invalid CORS_ALLOWED_ORIGINS: %v (expect comma-separated scheme://host[:port])", err), err)
 	}
 
 	// FONT_PRELOAD_URL honors an explicit empty value (the documented way to
@@ -277,6 +284,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		Environment:    environment,
 		Port:           getEnvInt("PORT", 3000),
+		BindAddress:    getEnv("BIND_ADDRESS", ""),
 		ArticlesPath:   getEnv("ARTICLES_PATH", "./articles"),
 		TrustedProxies: trustedProxies,
 		StaticPath:     getEnv("STATIC_PATH", ""),
@@ -327,11 +335,8 @@ func Load() (*Config, error) {
 		},
 
 		CORS: CORSConfig{
-			// None by default: a default origin is one the operator never chose, and it
-			// passes the preflight on the public JSON posts. Development adds localhost.
-			AllowedOrigins: getEnvSlice("CORS_ALLOWED_ORIGINS", []string{}),
-			AllowedMethods: getEnvSlice("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}),
-			AllowedHeaders: getEnvSlice("CORS_ALLOWED_HEADERS", []string{"Origin", "Content-Type", "Accept", "Authorization"}),
+			// None by default: a default origin is one the operator never chose.
+			AllowedOrigins: corsOrigins,
 		},
 
 		Admin: AdminConfig{
@@ -494,6 +499,89 @@ func splitString(s, delimiter string) []string {
 	return result
 }
 
+// parseOrigins parses a comma-separated CORS_ALLOWED_ORIGINS value into the
+// form browsers send in the Origin header, which the middleware compares byte
+// for byte: lowercase scheme://host, default port dropped, no trailing slash.
+// An entry that cannot be an origin (null, a wildcard, a path, userinfo, a
+// query or fragment, a zone, a non-ASCII host, a port not written as a browser
+// writes it) is an error, never an entry that silently matches nothing.
+func parseOrigins(raw string) ([]string, error) {
+	entries := splitString(raw, ",")
+	origins := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		origin, err := parseOrigin(entry)
+		if err != nil {
+			return nil, err
+		}
+		origins = append(origins, origin)
+	}
+	return origins, nil
+}
+
+func parseOrigin(entry string) (string, error) {
+	u, err := url.Parse(entry)
+	if err != nil {
+		return "", fmt.Errorf("%q: %w", entry, err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	switch {
+	case scheme != "http" && scheme != "https":
+		return "", fmt.Errorf("%q: scheme must be http or https", entry)
+	case u.Host == "" || u.Opaque != "":
+		return "", fmt.Errorf("%q: no host", entry)
+	case u.User != nil:
+		return "", fmt.Errorf("%q: userinfo is not part of an origin", entry)
+	case u.Path != "" && u.Path != "/":
+		return "", fmt.Errorf("%q: a path is not part of an origin", entry)
+	case u.RawQuery != "" || u.ForceQuery || strings.Contains(entry, "#"):
+		return "", fmt.Errorf("%q: a query or fragment is not part of an origin", entry)
+	}
+	if reason := hostProblem(u); reason != "" {
+		return "", fmt.Errorf("%q: %s", entry, reason)
+	}
+	host := strings.ToLower(u.Host)
+	if port := u.Port(); (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		host = strings.ToLower(u.Hostname())
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+	}
+	return scheme + "://" + host, nil
+}
+
+// hostProblem says why u's host or port can never equal a browser's Origin
+// header, or returns "".
+func hostProblem(u *url.URL) string {
+	switch {
+	case strings.Contains(u.Host, "*"):
+		return "wildcards are not supported; list each origin"
+	case strings.Contains(u.Hostname(), "%"):
+		return "an IPv6 zone is not part of an origin"
+	case !isASCII(u.Host):
+		return "browsers send the punycode (xn--) form of the host"
+	}
+	port := u.Port()
+	if port == "" {
+		if strings.HasSuffix(u.Host, ":") {
+			return "empty port"
+		}
+		return ""
+	}
+	if n, err := strconv.Atoi(port); err != nil || port[0] == '0' || n > 65535 {
+		return "port must be 1-65535 with no leading zero"
+	}
+	return ""
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
 // parseTrustedProxies parses a comma-separated TRUSTED_PROXIES value into a
 // normalized list of CIDR strings suitable for gin's SetTrustedProxies. Bare
 // IPs are widened to a single-host CIDR (/32 for IPv4, /128 for IPv6); entries
@@ -527,6 +615,13 @@ func parseTrustedProxies(raw string) ([]string, error) {
 		}
 	}
 	return cidrs, nil
+}
+
+// SecureCookies reports whether cookies must carry Secure: outside development,
+// or whenever the site is served over https. ENVIRONMENT defaults to development,
+// so an https deployment that never sets it would otherwise send them in the clear.
+func (c *Config) SecureCookies() bool {
+	return c.Environment != "development" || strings.HasPrefix(strings.ToLower(c.BaseURL), "https://")
 }
 
 // Validate validates all configuration settings
@@ -590,6 +685,12 @@ func (c *Config) validateBasic() error {
 	// Validate port
 	if c.Port <= 0 || c.Port > 65535 {
 		return apperrors.NewConfigError("port", c.Port, "Port must be between 1 and 65535", apperrors.ErrConfigValidation)
+	}
+
+	if c.BindAddress != "" && net.ParseIP(c.BindAddress) == nil {
+		return apperrors.NewConfigError("bind_address", c.BindAddress,
+			fmt.Sprintf("BIND_ADDRESS %q must be an IP such as 127.0.0.1 or ::1; unset listens on all interfaces", c.BindAddress),
+			apperrors.ErrConfigValidation)
 	}
 
 	// Validate paths exist and are accessible
@@ -829,25 +930,12 @@ func (l *LoggingConfig) Validate() error {
 
 // Validate CORS configuration
 func (c *CORSConfig) Validate() error {
-	// Validate allowed origins
 	for _, origin := range c.AllowedOrigins {
-		if origin != "*" {
-			if _, err := url.Parse(origin); err != nil {
-				return apperrors.NewConfigError("allowed_origins", origin,
-					"Invalid CORS allowed origin URL", apperrors.ErrConfigValidation)
-			}
+		if normalized, err := parseOrigin(origin); err != nil || normalized != origin {
+			return apperrors.NewConfigError("allowed_origins", origin,
+				"Invalid CORS allowed origin (expect lowercase scheme://host[:port])", apperrors.ErrConfigValidation)
 		}
 	}
-
-	// Validate allowed methods
-	validMethods := []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-	for _, method := range c.AllowedMethods {
-		if !contains(validMethods, method) {
-			return apperrors.NewConfigError("allowed_methods", method,
-				"Invalid HTTP method in CORS allowed methods", apperrors.ErrConfigValidation)
-		}
-	}
-
 	return nil
 }
 

@@ -28,6 +28,7 @@ Everything else has sensible defaults for development.
 |----------|---------|-------------|
 | `ENVIRONMENT` | `development` | `development`, `production`, or `test`. Controls debug routes, rate limit defaults, and Gin mode. |
 | `PORT` | `3000` | Server port (1-65535). |
+| `BIND_ADDRESS` | (all interfaces) | IP to listen on, such as `127.0.0.1` or `::1`. A hostname fails startup. `--health-check` probes this address. |
 | `BASE_URL` | `http://localhost:3000` | Full URL with protocol. Used for feeds, sitemaps, and social metadata. |
 
 ## Paths
@@ -220,9 +221,7 @@ Sliding window per IP. Static assets are excluded from rate limiting.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CORS_ALLOWED_ORIGINS` | (none) | Comma-separated origins allowed cross-origin access. Development also allows `localhost:3000` and `:3001`. |
-| `CORS_ALLOWED_METHODS` | `GET,POST,PUT,DELETE,OPTIONS` | Allowed HTTP methods. |
-| `CORS_ALLOWED_HEADERS` | `Origin,Content-Type,Accept,Authorization` | Allowed request headers. |
+| `CORS_ALLOWED_ORIGINS` | (none) | Comma-separated origins (`scheme://host[:port]`) that may read responses cross-origin. No preflight is granted, so only simple requests (GETs without credentials) are readable. An entry with a path, query, userinfo, a wildcard (`*`, `*.example.com`), `null`, an IPv6 zone, a non-ASCII host (use the `xn--` form) or a malformed port fails startup. |
 
 ## Server Timeouts
 
@@ -311,9 +310,6 @@ BASE_URL=https://yourdomain.com
 # Strong credentials or disable admin entirely
 ADMIN_USERNAME=your-admin-user
 ADMIN_PASSWORD=a-strong-unique-password
-
-# Specific CORS origins
-CORS_ALLOWED_ORIGINS=https://yourdomain.com
 
 # File logging with rotation
 LOG_LEVEL=warn

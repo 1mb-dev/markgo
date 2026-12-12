@@ -49,7 +49,7 @@ Eleven handler types, each focused on one concern. All share a `BaseHandler` tha
 | ComposeHandler | `GET/POST /compose`, `GET/POST /compose/edit/:slug`, `POST /compose/preview`, `POST /compose/upload/:slug`, `POST /compose/publish/:slug`, `POST /compose/quick` | Content creation, editing, preview, file upload, publish, quick capture |
 | AdminHandler | `GET /admin`, `GET /admin/drafts`, `GET /admin/writing`, `GET /admin/stats`, `GET /admin/metrics`, `POST /admin/cache/clear`, `POST /admin/articles/reload` | Dashboard, drafts, published content, stats, metrics, cache management |
 
-Auth and Compose handlers are only registered when admin credentials are configured. Debug and pprof routes are only registered in development.
+Auth and Compose handlers are only registered when admin credentials are configured. Debug and pprof routes are only registered in development, and only with admin credentials.
 
 ### Middleware
 
@@ -58,18 +58,19 @@ Applied in this order on every request:
 1. **Recovery** — Panic recovery with type-aware logging
 2. **Logger** — Structured request logging (static assets demoted to debug)
 3. **Performance** — X-Response-Time header, slow request warnings (>1s)
-4. **SmartCacheHeaders** — Default `Cache-Control: public, max-age=3600`
-5. **CORS** — Exact origin matching with Vary header
+4. **DefaultNoCache** — Default `Cache-Control: no-cache`; routes opt in to shared caching
+5. **CORS** — `Access-Control-Allow-Origin` for exact configured origins, no preflight grant; `Vary: Origin` on every response
 6. **Security** — X-Content-Type-Options, X-Frame-Options, Referrer-Policy
 7. **RateLimit** — Sliding window per IP, excludes static assets
 8. **ErrorHandler** — Centralized error logging
 
 Route-specific middleware:
+- **Static, uploads, `/sw.js`, `/favicon.ico`, `/robots.txt`, `/humans.txt`, `/manifest.json`**: PublicMaxAge (`public, max-age=3600`, back to `no-cache` on an error status and to `private, no-cache` when the response sets a cookie); embedded CSS and JS revalidate instead (`no-cache` plus a build-version ETag). Feeds and the sitemap set the same value in their handlers
 - **Login routes**: CSRF (double-submit cookie)
 - **Contact**: Stricter rate limit
 - **Compose routes**: SoftSessionAuth + NoCache + CSRF
 - **Admin routes**: SoftSessionAuth + NoCache
-- **Debug routes**: Hard session auth (development only)
+- **Debug routes**: Hard session auth + NoCache (development with admin credentials only)
 
 ### Services
 
@@ -209,7 +210,7 @@ markgo/
 │   │   └── img/                 # Favicons, PWA icons
 │   └── templates/               # 17 Go HTML templates
 ├── articles/                    # Markdown files (the content)
-├── deployments/                 # Dockerfile, docker-compose, systemd unit
+├── deployments/                 # nginx and systemd examples
 └── docs/                        # This documentation
 ```
 

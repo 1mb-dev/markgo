@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/joho/godotenv"
+
 	initcmd "github.com/1mb-dev/markgo/internal/commands/init"
 	"github.com/1mb-dev/markgo/internal/commands/new"
 	"github.com/1mb-dev/markgo/internal/commands/serve"
@@ -75,12 +77,20 @@ func main() {
 // exit code: 0 healthy, 1 otherwise. The endpoint answers 503 when the article
 // service is degraded, so a reachable-but-unhealthy server must still fail here.
 func runHealthCheck() int {
+	// Same source and precedence as config.Load: .env fills only unset keys.
+	_ = godotenv.Load()
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = defaultHealthCheckPort
 	}
 
-	url := "http://" + net.JoinHostPort("127.0.0.1", port) + "/health"
+	host := "127.0.0.1"
+	if ip := net.ParseIP(os.Getenv("BIND_ADDRESS")); ip != nil && !ip.IsUnspecified() {
+		host = ip.String()
+	}
+
+	url := "http://" + net.JoinHostPort(host, port) + "/health"
 	client := &http.Client{Timeout: healthCheckTimeout}
 	resp, err := client.Get(url)
 	if err != nil {

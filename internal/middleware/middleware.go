@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -103,47 +104,25 @@ func Performance(logger *slog.Logger) gin.HandlerFunc {
 	}
 }
 
-// CORS handles cross-origin requests with secure origin validation
-func CORS(allowedOrigins []string, isDevelopment bool) gin.HandlerFunc {
-	// Build a map of allowed origins for O(1) lookup
-	allowedMap := make(map[string]bool)
+// CORS lets the configured origins read responses: it sets
+// Access-Control-Allow-Origin for an exact match and grants no preflight, so
+// only simple cross-origin requests are readable, credential-less GETs in
+// practice. OPTIONS is not special-cased: it routes and rate-limits like any
+// request, and fails as a preflight.
+func CORS(allowedOrigins []string) gin.HandlerFunc {
+	allowed := make(map[string]bool, len(allowedOrigins))
 	for _, origin := range allowedOrigins {
-		allowedMap[origin] = true
-	}
-
-	// In development, add localhost variants explicitly
-	if isDevelopment {
-		allowedMap["http://localhost:3000"] = true
-		allowedMap["http://127.0.0.1:3000"] = true
-		allowedMap["http://localhost:3001"] = true
-		allowedMap["http://127.0.0.1:3001"] = true
+		allowed[origin] = true
 	}
 
 	return func(c *gin.Context) {
-		origin := c.Request.Header.Get("Origin")
 		h := c.Writer.Header()
-
-		// Vary: Origin goes on every response this middleware sees, allowed origin or
-		// not. Add, never Set: downstream handlers add their own Vary values to the
-		// same header.
+		// On every response, allowed origin or not. Add, never Set: downstream
+		// handlers add their own Vary values to the same header.
 		h.Add("Vary", "Origin")
-
-		// Only allow explicitly configured origins (exact match - no substring)
-		if origin != "" && allowedMap[origin] {
+		if origin := c.Request.Header.Get("Origin"); origin != "" && allowed[origin] {
 			h.Set("Access-Control-Allow-Origin", origin)
-			h.Set("Access-Control-Expose-Headers", "Content-Length")
-			if c.Request.Method == http.MethodOptions {
-				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization, X-Request-ID, X-CSRF-Token")
-				h.Set("Access-Control-Max-Age", "86400")
-			}
 		}
-
-		if c.Request.Method == http.MethodOptions {
-			c.AbortWithStatus(http.StatusNoContent)
-			return
-		}
-
 		c.Next()
 	}
 }
@@ -427,12 +406,62 @@ func Logger(logger *slog.Logger) gin.HandlerFunc {
 	})
 }
 
-// SmartCacheHeaders adds basic cache headers
-func SmartCacheHeaders() gin.HandlerFunc {
+// DefaultNoCache makes every response revalidate unless its route opts in with
+// PublicMaxAge. Shared caches keep public responses whole, Set-Cookie and error
+// statuses included, and replay them to every visitor.
+func DefaultNoCache() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("Cache-Control", "public, max-age=3600")
+		c.Header("Cache-Control", "no-cache")
 		c.Next()
 	}
+}
+
+// PublicMaxAge lets shared caches keep a response for maxAge seconds. An error
+// status reverts it to no-cache, so a 404 does not outlive the missing file. A
+// Set-Cookie reverts it to private: no-cache alone lets a shared cache store the
+// cookie and replay it to every visitor after a 304.
+func PublicMaxAge(maxAge int) gin.HandlerFunc {
+	value := "public, max-age=" + strconv.Itoa(maxAge)
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", value)
+		w := &publicWriter{ResponseWriter: c.Writer}
+		c.Writer = w
+		c.Next()
+		w.settle() // bodyless responses are written by gin after the chain returns
+	}
+}
+
+// publicWriter decides at the first byte, not at WriteHeader: gin's static
+// handler records a 404 up front that the file server then replaces with 200.
+type publicWriter struct {
+	gin.ResponseWriter
+}
+
+func (w *publicWriter) settle() {
+	if w.Written() {
+		return
+	}
+	switch {
+	case len(w.Header().Values("Set-Cookie")) > 0:
+		w.Header().Set("Cache-Control", "private, no-cache")
+	case w.Status() >= http.StatusBadRequest:
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+}
+
+func (w *publicWriter) WriteHeaderNow() {
+	w.settle()
+	w.ResponseWriter.WriteHeaderNow()
+}
+
+func (w *publicWriter) Write(b []byte) (int, error) {
+	w.settle()
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *publicWriter) WriteString(s string) (int, error) {
+	w.settle()
+	return w.ResponseWriter.WriteString(s)
 }
 
 // RequestTracker adds request tracking

@@ -281,6 +281,8 @@ func createEnvFile(dir string, config *BlogConfig) error {
 # Environment Configuration
 ENVIRONMENT=%s
 PORT=%s
+# Listen address: an IP such as 127.0.0.1 or ::1. Unset: all interfaces.
+# BIND_ADDRESS=
 BASE_URL=%s
 
 # Blog Information
@@ -317,10 +319,9 @@ RATE_LIMIT_CONTACT_REQUESTS=5
 RATE_LIMIT_CONTACT_WINDOW=3600s
 
 # CORS Configuration
-# Unset: no cross-origin access. Development also allows localhost:3000 and :3001.
+# Origins allowed to read responses cross-origin. Unset: none. No preflight is
+# granted, so only simple requests (GETs without credentials) are readable.
 # CORS_ALLOWED_ORIGINS=
-CORS_ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS
-CORS_ALLOWED_HEADERS=Origin,Content-Type,Accept,Authorization
 
 # Server Timeouts
 SERVER_READ_TIMEOUT=15s

@@ -129,15 +129,12 @@ func (h *BaseHandler) injectAuthState(c *gin.Context, data map[string]any) {
 		data["auth_required"] = authRequired
 	}
 
-	// Ensure a CSRF token exists for the login popover on every page where admin is configured.
-	// Protected pages get one from SoftSessionAuth/CSRF middleware, but public pages need one too.
-	if _, exists := c.Get("csrf_token"); !exists {
-		if h.config.Admin.Username != "" && h.config.Admin.Password != "" {
-			secureCookie := h.config.Environment != "development"
-			middleware.GenerateCSRFToken(c, secureCookie)
-			if c.IsAborted() {
-				return
-			}
+	// Every page renders the login popover where admin is configured, so this is
+	// where the _csrf cookie is set; middleware that runs on every response must not.
+	if h.config.Admin.Username != "" && h.config.Admin.Password != "" {
+		middleware.EnsureCSRFCookie(c, h.config.SecureCookies())
+		if c.IsAborted() {
+			return
 		}
 	}
 	if csrfToken, exists := c.Get("csrf_token"); exists {
