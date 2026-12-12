@@ -61,3 +61,19 @@ jobs:
           docker inspect --format='{{json .State.Health}}' markgo-ci
           docker logs markgo-ci
           exit 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: false
+
+      # The Security job scans source on the lint toolchain. Binary mode matches stdlib
+      # advisories against the Go the image was actually built with.
+      - name: Scan the shipped binary
+        run: |
+          id=$(docker create markgo:ci)
+          docker cp "$id:/markgo" ./markgo-image
+          docker rm "$id"
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck -mode=binary ./markgo-image
