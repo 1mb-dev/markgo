@@ -19,7 +19,8 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/markgo/articles /opt/markgo/uploads /opt/markgo/logs
+# "-": an install made before uploads/ existed still starts (systemd refuses a missing path).
+ReadWritePaths=/opt/markgo/articles -/opt/markgo/uploads /opt/markgo/logs
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
