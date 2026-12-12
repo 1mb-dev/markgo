@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -23,7 +24,7 @@ var envReaders = map[string]bool{
 // non-literal key fails the test: the guard cannot see a computed name.
 func configKeys(t *testing.T) map[string]bool {
 	t.Helper()
-	f, err := parser.ParseFile(token.NewFileSet(), "config.go", nil, 0)
+	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(srcDir, "config.go"), nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func configKeys(t *testing.T) map[string]bool {
 // exampleKeys returns every key .env.example lists, set or commented out.
 func exampleKeys(t *testing.T) map[string]bool {
 	t.Helper()
-	f, err := os.Open("../../.env.example")
+	f, err := os.Open(filepath.Join(srcDir, "..", "..", ".env.example"))
 	if err != nil {
 		t.Fatal(err)
 	}

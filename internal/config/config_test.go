@@ -1,7 +1,9 @@
 package config
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -9,14 +11,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// srcDir is this package's source directory. Tests run from a scratch root
+// holding articles/, because Load's defaults (./articles, ./.env) resolve
+// against the working directory; read source files through srcDir.
+var srcDir string
+
+func TestMain(m *testing.M) {
+	os.Exit(runInScratchRoot(m))
+}
+
+func runInScratchRoot(m *testing.M) int {
+	var err error
+	if srcDir, err = os.Getwd(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	root, err := os.MkdirTemp("", "markgo-config-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	if err := os.Mkdir(filepath.Join(root, "articles"), 0o750); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := os.Chdir(root); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return m.Run()
+}
+
 func TestLoad(t *testing.T) {
 	// Clear environment variables
 	clearEnvVars()
-
-	// Create required directories for validation
-	require.NoError(t, os.MkdirAll("./articles", 0o750))
-	require.NoError(t, os.MkdirAll("./web/static", 0o750))
-	require.NoError(t, os.MkdirAll("./web/templates", 0o750))
 
 	cfg, err := Load()
 	require.NoError(t, err)
