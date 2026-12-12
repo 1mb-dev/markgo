@@ -31,12 +31,14 @@ func fakeSMTP(t *testing.T, serve func(net.Conn)) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-func smtpTestService(port int) *EmailService {
+// smtpTestService sets the conversation deadline: short where the test waits for
+// it to fire, long where the whole exchange must fit inside it.
+func smtpTestService(port int, timeout time.Duration) *EmailService {
 	svc := newTestEmailService(&config.EmailConfig{
 		Host: "127.0.0.1", Port: port, Username: "u", Password: "p",
 		From: "blog@example.com", To: "owner@example.com",
 	})
-	svc.smtpTimeout = 200 * time.Millisecond
+	svc.smtpTimeout = timeout
 	return svc
 }
 
@@ -57,20 +59,20 @@ func sendWithin(t *testing.T, svc *EmailService, limit time.Duration) error {
 
 func TestSendContactMessage_StalledServerTimesOut(t *testing.T) {
 	silent := fakeSMTP(t, func(c net.Conn) { _, _ = bufio.NewReader(c).ReadString(0) })
-	require.Error(t, sendWithin(t, smtpTestService(silent), 3*time.Second))
+	require.Error(t, sendWithin(t, smtpTestService(silent, 200*time.Millisecond), 3*time.Second))
 
 	afterHello := fakeSMTP(t, func(c net.Conn) {
 		_, _ = c.Write([]byte("220 fake\r\n"))
 		_, _ = bufio.NewReader(c).ReadString(0)
 	})
-	require.Error(t, sendWithin(t, smtpTestService(afterHello), 3*time.Second))
+	require.Error(t, sendWithin(t, smtpTestService(afterHello, 200*time.Millisecond), 3*time.Second))
 }
 
 func TestSendContactMessage_DeliversThroughAuth(t *testing.T) {
 	got := make(chan string, 1)
 	port := fakeSMTP(t, authServer(got, true))
 
-	require.NoError(t, sendWithin(t, smtpTestService(port), 3*time.Second))
+	require.NoError(t, sendWithin(t, smtpTestService(port, 2*time.Second), 3*time.Second))
 	select {
 	case msg := <-got:
 		assert.Contains(t, msg, "Subject: [TestBlog] Contact Form: Hi")
@@ -85,7 +87,7 @@ func TestSendContactMessage_AcceptedMessageIgnoresQuit(t *testing.T) {
 	got := make(chan string, 1)
 	port := fakeSMTP(t, authServer(got, false))
 
-	require.NoError(t, sendWithin(t, smtpTestService(port), 3*time.Second))
+	require.NoError(t, sendWithin(t, smtpTestService(port, time.Second), 3*time.Second))
 	assert.NotEmpty(t, <-got)
 }
 
