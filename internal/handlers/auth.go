@@ -136,9 +136,13 @@ func (h *AuthHandler) HandleLogout(c *gin.Context) {
 
 // sanitizeNext validates the redirect target to prevent open redirects.
 // Only allows relative paths starting with "/". Rejects protocol-relative URLs,
-// absolute URLs, and anything with a scheme.
+// absolute URLs, and anything with a scheme. Browsers read "\" as "/" and drop
+// tabs and newlines, so "/\evil.com" and "/\t/evil.com" are protocol-relative too.
 func sanitizeNext(next string) string {
 	if next == "" || next[0] != '/' || strings.HasPrefix(next, "//") {
+		return defaultRedirect
+	}
+	if strings.ContainsFunc(next, func(r rune) bool { return r == '\\' || r < 0x20 || r == 0x7f }) {
 		return defaultRedirect
 	}
 	// Reject URLs with scheme (e.g., "/login?next=javascript:..." is blocked by prefix check,
