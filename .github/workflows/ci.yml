@@ -42,6 +42,7 @@ jobs:
           docker compose config --format json | jq -e '
             .services.markgo as $m
             | ($m.environment.ENVIRONMENT == "production")
+              and ($m.environment.BIND_ADDRESS == "")
               and ($m.build.dockerfile == "Dockerfile")
               and ($m.build.target == null)
               and ($m.command == null)

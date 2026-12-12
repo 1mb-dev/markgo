@@ -1,6 +1,8 @@
 # Runs the production image: cp .env.example .env, edit it, docker compose up -d.
 # The environment entries below win over .env: the container always runs in
-# production mode and listens on 8080, whatever .env says for local use.
+# production mode and listens on all interfaces on 8080, whatever .env says for
+# local use (a loopback BIND_ADDRESS would leave the published port dead while
+# the health check still passed).
 services:
   markgo:
     build: .
@@ -11,6 +13,7 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: "8080"
+      BIND_ADDRESS: ""
     ports:
       - "8080:8080"
     volumes:
