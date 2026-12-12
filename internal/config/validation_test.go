@@ -232,7 +232,14 @@ func TestCORSConfigValidationTableDriven(t *testing.T) {
 			config: CORSConfig{
 				AllowedOrigins: []string{"*"},
 			},
-			wantErr: "",
+			wantErr: "allowed_origins",
+		},
+		{
+			name: "unnormalized origin",
+			config: CORSConfig{
+				AllowedOrigins: []string{"https://Example.com/"},
+			},
+			wantErr: "allowed_origins",
 		},
 		{
 			name: "invalid origin",

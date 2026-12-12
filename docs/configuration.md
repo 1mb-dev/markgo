@@ -220,7 +220,7 @@ Sliding window per IP. Static assets are excluded from rate limiting.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CORS_ALLOWED_ORIGINS` | (none) | Comma-separated origins that may read responses cross-origin. No preflight is granted, so only simple requests (GETs without credentials) are readable. |
+| `CORS_ALLOWED_ORIGINS` | (none) | Comma-separated origins (`scheme://host[:port]`) that may read responses cross-origin. No preflight is granted, so only simple requests (GETs without credentials) are readable. An entry with a path, query, userinfo, `*` or `null` fails startup. |
 
 ## Server Timeouts
 

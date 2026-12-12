@@ -264,6 +264,13 @@ func Load() (*Config, error) {
 			"Invalid TRUSTED_PROXIES (expect comma-separated CIDRs and/or bare IPs)", err)
 	}
 
+	corsOriginsRaw := getEnv("CORS_ALLOWED_ORIGINS", "")
+	corsOrigins, err := parseOrigins(corsOriginsRaw)
+	if err != nil {
+		return nil, apperrors.NewConfigError("cors_allowed_origins", corsOriginsRaw,
+			"Invalid CORS_ALLOWED_ORIGINS (expect comma-separated scheme://host[:port])", err)
+	}
+
 	// FONT_PRELOAD_URL honors an explicit empty value (the documented way to
 	// disable the preload), so it uses LookupEnv — getEnv would treat "" as
 	// unset and fall back to the Inter default, making "disable" unreachable.
@@ -326,7 +333,7 @@ func Load() (*Config, error) {
 
 		CORS: CORSConfig{
 			// None by default: a default origin is one the operator never chose.
-			AllowedOrigins: getEnvSlice("CORS_ALLOWED_ORIGINS", []string{}),
+			AllowedOrigins: corsOrigins,
 		},
 
 		Admin: AdminConfig{
@@ -487,6 +494,52 @@ func splitString(s, delimiter string) []string {
 		}
 	}
 	return result
+}
+
+// parseOrigins parses a comma-separated CORS_ALLOWED_ORIGINS value into the
+// form browsers send in the Origin header, which the middleware compares byte
+// for byte: lowercase scheme://host, default port dropped, no trailing slash.
+// An entry that cannot be an origin (null, *, a path, userinfo, a query or
+// fragment) is an error, never an entry that silently matches nothing.
+func parseOrigins(raw string) ([]string, error) {
+	entries := splitString(raw, ",")
+	origins := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		origin, err := parseOrigin(entry)
+		if err != nil {
+			return nil, err
+		}
+		origins = append(origins, origin)
+	}
+	return origins, nil
+}
+
+func parseOrigin(entry string) (string, error) {
+	u, err := url.Parse(entry)
+	if err != nil {
+		return "", fmt.Errorf("%q: %w", entry, err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	switch {
+	case scheme != "http" && scheme != "https":
+		return "", fmt.Errorf("%q: scheme must be http or https", entry)
+	case u.Host == "" || u.Opaque != "":
+		return "", fmt.Errorf("%q: no host", entry)
+	case u.User != nil:
+		return "", fmt.Errorf("%q: userinfo is not part of an origin", entry)
+	case u.Path != "" && u.Path != "/":
+		return "", fmt.Errorf("%q: a path is not part of an origin", entry)
+	case u.RawQuery != "" || u.ForceQuery || strings.Contains(entry, "#"):
+		return "", fmt.Errorf("%q: a query or fragment is not part of an origin", entry)
+	}
+	host := strings.ToLower(u.Host)
+	if port := u.Port(); (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		host = strings.ToLower(u.Hostname())
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+	}
+	return scheme + "://" + host, nil
 }
 
 // parseTrustedProxies parses a comma-separated TRUSTED_PROXIES value into a
@@ -831,16 +884,12 @@ func (l *LoggingConfig) Validate() error {
 
 // Validate CORS configuration
 func (c *CORSConfig) Validate() error {
-	// Validate allowed origins
 	for _, origin := range c.AllowedOrigins {
-		if origin != "*" {
-			if _, err := url.Parse(origin); err != nil {
-				return apperrors.NewConfigError("allowed_origins", origin,
-					"Invalid CORS allowed origin URL", apperrors.ErrConfigValidation)
-			}
+		if normalized, err := parseOrigin(origin); err != nil || normalized != origin {
+			return apperrors.NewConfigError("allowed_origins", origin,
+				"Invalid CORS allowed origin (expect lowercase scheme://host[:port])", apperrors.ErrConfigValidation)
 		}
 	}
-
 	return nil
 }
 
