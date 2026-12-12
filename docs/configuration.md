@@ -220,7 +220,7 @@ Sliding window per IP. Static assets are excluded from rate limiting.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated origins. Be specific in production. |
+| `CORS_ALLOWED_ORIGINS` | (none) | Comma-separated origins allowed cross-origin access. Development also allows `localhost:3000` and `:3001`. |
 | `CORS_ALLOWED_METHODS` | `GET,POST,PUT,DELETE,OPTIONS` | Allowed HTTP methods. |
 | `CORS_ALLOWED_HEADERS` | `Origin,Content-Type,Accept,Authorization` | Allowed request headers. |
 

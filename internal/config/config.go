@@ -327,7 +327,9 @@ func Load() (*Config, error) {
 		},
 
 		CORS: CORSConfig{
-			AllowedOrigins: getEnvSlice("CORS_ALLOWED_ORIGINS", []string{"http://localhost:3000", "https://yourdomain.com"}),
+			// None by default: a default origin is one the operator never chose, and it
+			// passes the preflight on the public JSON posts. Development adds localhost.
+			AllowedOrigins: getEnvSlice("CORS_ALLOWED_ORIGINS", []string{}),
 			AllowedMethods: getEnvSlice("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}),
 			AllowedHeaders: getEnvSlice("CORS_ALLOWED_HEADERS", []string{"Origin", "Content-Type", "Accept", "Authorization"}),
 		},

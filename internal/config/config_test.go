@@ -60,8 +60,7 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, cfg.RateLimit.Login.Window)
 
 	// Test CORS defaults
-	assert.Contains(t, cfg.CORS.AllowedOrigins, "http://localhost:3000")
-	assert.Contains(t, cfg.CORS.AllowedOrigins, "https://yourdomain.com")
+	assert.Empty(t, cfg.CORS.AllowedOrigins) // development adds localhost in the middleware
 	assert.Contains(t, cfg.CORS.AllowedMethods, "GET")
 	assert.Contains(t, cfg.CORS.AllowedMethods, "POST")
 
