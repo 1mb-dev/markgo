@@ -306,7 +306,7 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 
 	// Initialize session store for admin authentication
 	sessionStore := middleware.NewSessionStore()
-	secureCookie := cfg.Environment != envDevelopment
+	secureCookie := cfg.SecureCookies()
 
 	// Initialize handlers
 	h := handlers.New(&handlers.Config{

@@ -529,6 +529,13 @@ func parseTrustedProxies(raw string) ([]string, error) {
 	return cidrs, nil
 }
 
+// SecureCookies reports whether cookies must carry Secure: outside development,
+// or whenever the site is served over https. ENVIRONMENT defaults to development,
+// so an https deployment that never sets it would otherwise send them in the clear.
+func (c *Config) SecureCookies() bool {
+	return c.Environment != "development" || strings.HasPrefix(strings.ToLower(c.BaseURL), "https://")
+}
+
 // Validate validates all configuration settings
 func (c *Config) Validate() error {
 	// Validate basic fields

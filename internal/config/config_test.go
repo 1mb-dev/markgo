@@ -584,3 +584,21 @@ func TestLoad_TrustedProxies(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestSecureCookies(t *testing.T) {
+	for _, tc := range []struct {
+		env, baseURL string
+		want         bool
+	}{
+		{"development", "http://localhost:3000", false},
+		{"development", "https://blog.example", true},
+		{"development", "HTTPS://blog.example", true},
+		{"production", "http://localhost:3000", true},
+		{"test", "http://localhost:3000", true},
+	} {
+		c := &Config{Environment: tc.env, BaseURL: tc.baseURL}
+		if got := c.SecureCookies(); got != tc.want {
+			t.Errorf("SecureCookies(%s, %s)=%v want %v", tc.env, tc.baseURL, got, tc.want)
+		}
+	}
+}

@@ -16,7 +16,12 @@ import (
 // configuration in which pages render a login form and so carry a CSRF token.
 func newAdminRouter(t *testing.T) *gin.Engine {
 	t.Helper()
-	t.Setenv("ENVIRONMENT", "production")
+	return newAdminRouterEnv(t, "production")
+}
+
+func newAdminRouterEnv(t *testing.T, environment string) *gin.Engine {
+	t.Helper()
+	t.Setenv("ENVIRONMENT", environment)
 	t.Setenv("GIN_MODE", "")
 	t.Setenv("BASE_URL", "https://blog.example")
 	t.Setenv("ADMIN_USERNAME", "admin")

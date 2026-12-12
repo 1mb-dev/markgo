@@ -132,8 +132,7 @@ func (h *BaseHandler) injectAuthState(c *gin.Context, data map[string]any) {
 	// Every page renders the login popover where admin is configured, so this is
 	// where the _csrf cookie is set; middleware that runs on every response must not.
 	if h.config.Admin.Username != "" && h.config.Admin.Password != "" {
-		secureCookie := h.config.Environment != "development"
-		middleware.EnsureCSRFCookie(c, secureCookie)
+		middleware.EnsureCSRFCookie(c, h.config.SecureCookies())
 		if c.IsAborted() {
 			return
 		}
