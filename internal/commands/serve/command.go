@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +38,12 @@ const (
 	// publicMaxAge is the shared-cache lifetime for the routes that opt in.
 	publicMaxAge = 3600
 )
+
+// listenAddr joins BIND_ADDRESS and PORT; an IPv6 literal needs the brackets
+// that ":%d"-style formatting never adds. An empty address listens on all interfaces.
+func listenAddr(cfg *config.Config) string {
+	return net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Port))
+}
 
 // Run starts the MarkGo HTTP server.
 func Run(args []string) {
@@ -113,7 +121,7 @@ func Run(args []string) {
 
 	// Create HTTP server
 	server = &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Port),
+		Addr:         listenAddr(cfg),
 		Handler:      serverHandler(router),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,
@@ -124,6 +132,7 @@ func Run(args []string) {
 	go func() {
 		logger.Info("Starting MarkGo server",
 			"port", cfg.Port,
+			"bind_address", cfg.BindAddress,
 			"environment", cfg.Environment,
 			"version", constants.AppVersion)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

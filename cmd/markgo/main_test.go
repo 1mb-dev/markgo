@@ -192,3 +192,24 @@ func TestNewHelp(t *testing.T) {
 		}
 	}
 }
+
+// A server bound to one address does not answer on 127.0.0.1, so the probe
+// must follow BIND_ADDRESS or a healthy container reports unhealthy.
+func TestHealthCheckFollowsBindAddress(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(srv.Close)
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	_, stderr, exitCode := runMarkgoEnv(t, []string{"PORT=" + port, "BIND_ADDRESS=::1"}, "--health-check")
+	if exitCode != 0 {
+		t.Fatalf("exit=%d want 0; stderr=%q", exitCode, stderr)
+	}
+}

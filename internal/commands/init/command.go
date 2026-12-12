@@ -281,6 +281,8 @@ func createEnvFile(dir string, config *BlogConfig) error {
 # Environment Configuration
 ENVIRONMENT=%s
 PORT=%s
+# Listen address: an IP such as 127.0.0.1 or ::1. Unset: all interfaces.
+# BIND_ADDRESS=
 BASE_URL=%s
 
 # Blog Information

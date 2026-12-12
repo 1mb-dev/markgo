@@ -32,6 +32,7 @@ const (
 type Config struct {
 	Environment   string `json:"environment"`
 	Port          int    `json:"port"`
+	BindAddress   string `json:"bind_address"`
 	ArticlesPath  string `json:"articles_path"`
 	StaticPath    string `json:"static_path"`
 	TemplatesPath string `json:"templates_path"`
@@ -282,6 +283,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		Environment:    environment,
 		Port:           getEnvInt("PORT", 3000),
+		BindAddress:    getEnv("BIND_ADDRESS", ""),
 		ArticlesPath:   getEnv("ARTICLES_PATH", "./articles"),
 		TrustedProxies: trustedProxies,
 		StaticPath:     getEnv("STATIC_PATH", ""),
@@ -645,6 +647,11 @@ func (c *Config) validateBasic() error {
 	// Validate port
 	if c.Port <= 0 || c.Port > 65535 {
 		return apperrors.NewConfigError("port", c.Port, "Port must be between 1 and 65535", apperrors.ErrConfigValidation)
+	}
+
+	if c.BindAddress != "" && net.ParseIP(c.BindAddress) == nil {
+		return apperrors.NewConfigError("bind_address", c.BindAddress,
+			"BIND_ADDRESS must be an IP such as 127.0.0.1 or ::1; unset listens on all interfaces", apperrors.ErrConfigValidation)
 	}
 
 	// Validate paths exist and are accessible

@@ -28,6 +28,7 @@ Everything else has sensible defaults for development.
 |----------|---------|-------------|
 | `ENVIRONMENT` | `development` | `development`, `production`, or `test`. Controls debug routes, rate limit defaults, and Gin mode. |
 | `PORT` | `3000` | Server port (1-65535). |
+| `BIND_ADDRESS` | (all interfaces) | IP to listen on, such as `127.0.0.1` or `::1`. A hostname fails startup. `--health-check` probes this address. |
 | `BASE_URL` | `http://localhost:3000` | Full URL with protocol. Used for feeds, sitemaps, and social metadata. |
 
 ## Paths
