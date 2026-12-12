@@ -101,7 +101,7 @@ Require authentication (soft auth). NoCache middleware.
 
 ## Debug Routes
 
-Only available when `ENVIRONMENT=development`. Require hard session auth.
+Only available when `ENVIRONMENT=development` and `ADMIN_USERNAME` + `ADMIN_PASSWORD` are set. Require hard session auth.
 
 | Method | Path | Description |
 |--------|------|-------------|

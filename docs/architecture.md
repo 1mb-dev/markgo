@@ -49,7 +49,7 @@ Eleven handler types, each focused on one concern. All share a `BaseHandler` tha
 | ComposeHandler | `GET/POST /compose`, `GET/POST /compose/edit/:slug`, `POST /compose/preview`, `POST /compose/upload/:slug`, `POST /compose/publish/:slug`, `POST /compose/quick` | Content creation, editing, preview, file upload, publish, quick capture |
 | AdminHandler | `GET /admin`, `GET /admin/drafts`, `GET /admin/writing`, `GET /admin/stats`, `GET /admin/metrics`, `POST /admin/cache/clear`, `POST /admin/articles/reload` | Dashboard, drafts, published content, stats, metrics, cache management |
 
-Auth and Compose handlers are only registered when admin credentials are configured. Debug and pprof routes are only registered in development.
+Auth and Compose handlers are only registered when admin credentials are configured. Debug and pprof routes are only registered in development, and only with admin credentials.
 
 ### Middleware
 
@@ -70,7 +70,7 @@ Route-specific middleware:
 - **Contact**: Stricter rate limit
 - **Compose routes**: SoftSessionAuth + NoCache + CSRF
 - **Admin routes**: SoftSessionAuth + NoCache
-- **Debug routes**: Hard session auth (development only)
+- **Debug routes**: Hard session auth + NoCache (development with admin credentials only)
 
 ### Services
 

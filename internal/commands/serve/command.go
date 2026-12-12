@@ -619,16 +619,12 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 		}
 	}
 
-	// Debug endpoints (development only)
-	if cfg.Environment == envDevelopment {
+	// Debug endpoints: development only, and never without admin credentials.
+	// ENVIRONMENT defaults to development, so the environment alone gates nothing.
+	if cfg.Environment == envDevelopment && cfg.Admin.Username != "" && cfg.Admin.Password != "" {
 		debugGroup := router.Group("/debug")
-
-		if cfg.Admin.Username != "" && cfg.Admin.Password != "" {
-			debugGroup.Use(middleware.SessionAuth(sessionStore))
-			logger.Info("Debug endpoints enabled with authentication", "environment", cfg.Environment)
-		} else {
-			logger.Warn("Debug endpoints enabled WITHOUT authentication - configure ADMIN_USERNAME/PASSWORD for security")
-		}
+		debugGroup.Use(middleware.SessionAuth(sessionStore), middleware.NoCache())
+		logger.Info("Debug endpoints enabled with authentication", "environment", cfg.Environment)
 
 		debugGroup.GET("/memory", h.Admin.Debug)
 		debugGroup.GET("/runtime", h.Admin.Debug)
