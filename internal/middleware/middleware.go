@@ -104,47 +104,25 @@ func Performance(logger *slog.Logger) gin.HandlerFunc {
 	}
 }
 
-// CORS handles cross-origin requests with secure origin validation
-func CORS(allowedOrigins []string, isDevelopment bool) gin.HandlerFunc {
-	// Build a map of allowed origins for O(1) lookup
-	allowedMap := make(map[string]bool)
+// CORS lets the configured origins read responses: it sets
+// Access-Control-Allow-Origin for an exact match and grants no preflight, so
+// only simple cross-origin requests are readable, credential-less GETs in
+// practice. OPTIONS is not special-cased: it routes and rate-limits like any
+// request, and fails as a preflight.
+func CORS(allowedOrigins []string) gin.HandlerFunc {
+	allowed := make(map[string]bool, len(allowedOrigins))
 	for _, origin := range allowedOrigins {
-		allowedMap[origin] = true
-	}
-
-	// In development, add localhost variants explicitly
-	if isDevelopment {
-		allowedMap["http://localhost:3000"] = true
-		allowedMap["http://127.0.0.1:3000"] = true
-		allowedMap["http://localhost:3001"] = true
-		allowedMap["http://127.0.0.1:3001"] = true
+		allowed[origin] = true
 	}
 
 	return func(c *gin.Context) {
-		origin := c.Request.Header.Get("Origin")
 		h := c.Writer.Header()
-
-		// Vary: Origin goes on every response this middleware sees, allowed origin or
-		// not. Add, never Set: downstream handlers add their own Vary values to the
-		// same header.
+		// On every response, allowed origin or not. Add, never Set: downstream
+		// handlers add their own Vary values to the same header.
 		h.Add("Vary", "Origin")
-
-		// Only allow explicitly configured origins (exact match - no substring)
-		if origin != "" && allowedMap[origin] {
+		if origin := c.Request.Header.Get("Origin"); origin != "" && allowed[origin] {
 			h.Set("Access-Control-Allow-Origin", origin)
-			h.Set("Access-Control-Expose-Headers", "Content-Length")
-			if c.Request.Method == http.MethodOptions {
-				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization, X-Request-ID, X-CSRF-Token")
-				h.Set("Access-Control-Max-Age", "86400")
-			}
 		}
-
-		if c.Request.Method == http.MethodOptions {
-			c.AbortWithStatus(http.StatusNoContent)
-			return
-		}
-
 		c.Next()
 	}
 }

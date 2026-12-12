@@ -132,38 +132,66 @@ func TestCORSChain_NoOriginStillVariesOnOrigin(t *testing.T) {
 	assertVary(t, w, "Origin")
 }
 
-func TestCORSChain_Preflight(t *testing.T) {
+// No preflight is granted to any origin: only simple requests (credential-less
+// GETs, in practice) are readable cross-origin, and an OPTIONS request is an
+// ordinary request that routing and rate limiting see like any other.
+func TestCORSChain_NoPreflightGrant(t *testing.T) {
+	t.Setenv("RATE_LIMIT_GENERAL_REQUESTS", "2")
 	router := newChainRouter(t)
 	preflight := func(origin string) *httptest.ResponseRecorder {
 		return serve(router, http.MethodOptions, "/", map[string]string{
-			"Origin":                        origin,
-			"Access-Control-Request-Method": "POST",
+			"Origin":                         origin,
+			"Access-Control-Request-Method":  "POST",
+			"Access-Control-Request-Headers": "Content-Type",
 		})
 	}
 
-	w := preflight(allowedOrigin)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("allowed preflight status=%d want 204", w.Code)
-	}
-	for k, want := range map[string]string{
-		"Access-Control-Allow-Origin":  allowedOrigin,
-		"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-		"Access-Control-Allow-Headers": "Origin, Content-Type, Accept, Authorization, X-Request-ID, X-CSRF-Token",
-		"Access-Control-Max-Age":       "86400",
-	} {
-		if got := w.Header().Get(k); got != want {
-			t.Errorf("allowed preflight %s=%q want %q", k, got, want)
+	for _, origin := range []string{allowedOrigin, disallowedOrigin} {
+		w := preflight(origin)
+		if w.Code < 300 {
+			t.Errorf("%s preflight status=%d, want a failure", origin, w.Code)
+		}
+		for _, k := range []string{"Access-Control-Allow-Methods", "Access-Control-Allow-Headers", "Access-Control-Max-Age"} {
+			if got := w.Header().Get(k); got != "" {
+				t.Errorf("%s preflight %s=%q", origin, k, got)
+			}
 		}
 	}
+	if w := preflight(allowedOrigin); w.Code != http.StatusTooManyRequests {
+		t.Errorf("third OPTIONS status=%d want 429: OPTIONS must count against the rate limit", w.Code)
+	}
+}
 
-	w = preflight(disallowedOrigin)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("disallowed preflight status=%d want 204", w.Code)
+func TestCORSChain_AllowedOriginGetsOnlyAllowOrigin(t *testing.T) {
+	router := newChainRouter(t)
+	w := serve(router, http.MethodGet, "/", map[string]string{"Origin": allowedOrigin})
+	if got := accessControlHeaders(w.Header()); !slices.Equal(got, []string{"Access-Control-Allow-Origin"}) {
+		t.Errorf("allowed origin got %v, want only Access-Control-Allow-Origin", got)
 	}
-	if got := accessControlHeaders(w.Header()); len(got) != 0 {
-		t.Errorf("disallowed preflight sent %v", got)
+}
+
+func TestCORSChain_DevelopmentAddsNoOrigins(t *testing.T) {
+	t.Setenv("ENVIRONMENT", "development")
+	t.Setenv("CORS_ALLOWED_ORIGINS", "")
+	t.Setenv("ARTICLES_PATH", t.TempDir())
+	t.Setenv("UPLOAD_PATH", t.TempDir())
+	t.Setenv("ORPHAN_SWEEP_DISABLED", "true")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
 	}
-	assertVary(t, w, "Origin")
+	router, _, _, err := setupServer(cfg, discardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(middleware.ShutdownRateLimiters)
+
+	for _, origin := range []string{"http://localhost:3000", "http://127.0.0.1:3001"} {
+		w := serve(router, http.MethodGet, "/", map[string]string{"Origin": origin})
+		if got := accessControlHeaders(w.Header()); len(got) != 0 {
+			t.Errorf("development granted %s: %v", origin, got)
+		}
+	}
 }
 
 func TestCORSChain_HTMLRevalidatesWithOrigin(t *testing.T) {

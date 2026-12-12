@@ -141,8 +141,6 @@ type RateLimit struct {
 // CORSConfig holds CORS-related configuration options.
 type CORSConfig struct {
 	AllowedOrigins []string `json:"allowed_origins"`
-	AllowedMethods []string `json:"allowed_methods"`
-	AllowedHeaders []string `json:"allowed_headers"`
 }
 
 // AdminConfig holds admin authentication configuration.
@@ -327,11 +325,8 @@ func Load() (*Config, error) {
 		},
 
 		CORS: CORSConfig{
-			// None by default: a default origin is one the operator never chose, and it
-			// passes the preflight on the public JSON posts. Development adds localhost.
+			// None by default: a default origin is one the operator never chose.
 			AllowedOrigins: getEnvSlice("CORS_ALLOWED_ORIGINS", []string{}),
-			AllowedMethods: getEnvSlice("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}),
-			AllowedHeaders: getEnvSlice("CORS_ALLOWED_HEADERS", []string{"Origin", "Content-Type", "Accept", "Authorization"}),
 		},
 
 		Admin: AdminConfig{
@@ -843,15 +838,6 @@ func (c *CORSConfig) Validate() error {
 				return apperrors.NewConfigError("allowed_origins", origin,
 					"Invalid CORS allowed origin URL", apperrors.ErrConfigValidation)
 			}
-		}
-	}
-
-	// Validate allowed methods
-	validMethods := []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-	for _, method := range c.AllowedMethods {
-		if !contains(validMethods, method) {
-			return apperrors.NewConfigError("allowed_methods", method,
-				"Invalid HTTP method in CORS allowed methods", apperrors.ErrConfigValidation)
 		}
 	}
 

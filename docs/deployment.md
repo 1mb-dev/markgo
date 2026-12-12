@@ -51,7 +51,6 @@ LOG_OUTPUT=file
 LOG_FILE=/opt/markgo/logs/markgo.log
 
 CACHE_TTL=24h
-CORS_ALLOWED_ORIGINS=https://yourdomain.com
 EOF
 
 sudo chown markgo:markgo /opt/markgo/.env

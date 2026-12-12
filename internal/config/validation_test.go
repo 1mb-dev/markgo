@@ -63,7 +63,6 @@ func TestConfigValidationTableDriven(t *testing.T) {
 			},
 			CORS: CORSConfig{
 				AllowedOrigins: []string{"http://localhost:3000"},
-				AllowedMethods: []string{"GET", "POST"},
 			},
 			Upload: UploadConfig{
 				Path:    "./uploads",
@@ -225,7 +224,6 @@ func TestCORSConfigValidationTableDriven(t *testing.T) {
 			name: "valid CORS",
 			config: CORSConfig{
 				AllowedOrigins: []string{"https://example.com"},
-				AllowedMethods: []string{"GET", "POST"},
 			},
 			wantErr: "",
 		},
@@ -233,7 +231,6 @@ func TestCORSConfigValidationTableDriven(t *testing.T) {
 			name: "wildcard origin",
 			config: CORSConfig{
 				AllowedOrigins: []string{"*"},
-				AllowedMethods: []string{"GET"},
 			},
 			wantErr: "",
 		},
@@ -241,17 +238,8 @@ func TestCORSConfigValidationTableDriven(t *testing.T) {
 			name: "invalid origin",
 			config: CORSConfig{
 				AllowedOrigins: []string{"ht!tp://invalid"},
-				AllowedMethods: []string{"GET"},
 			},
 			wantErr: "allowed_origins",
-		},
-		{
-			name: "invalid method",
-			config: CORSConfig{
-				AllowedOrigins: []string{"https://example.com"},
-				AllowedMethods: []string{"INVALID"},
-			},
-			wantErr: "allowed_methods",
 		},
 	}
 

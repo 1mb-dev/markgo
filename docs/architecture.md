@@ -59,7 +59,7 @@ Applied in this order on every request:
 2. **Logger** — Structured request logging (static assets demoted to debug)
 3. **Performance** — X-Response-Time header, slow request warnings (>1s)
 4. **DefaultNoCache** — Default `Cache-Control: no-cache`; routes opt in to shared caching
-5. **CORS** — Exact origin matching with Vary header
+5. **CORS** — `Access-Control-Allow-Origin` for exact configured origins, no preflight grant; `Vary: Origin` on every response
 6. **Security** — X-Content-Type-Options, X-Frame-Options, Referrer-Policy
 7. **RateLimit** — Sliding window per IP, excludes static assets
 8. **ErrorHandler** — Centralized error logging

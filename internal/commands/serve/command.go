@@ -278,7 +278,7 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 		middleware.Logger(logger),
 		middleware.Performance(logger),
 		middleware.DefaultNoCache(),
-		middleware.CORS(cfg.CORS.AllowedOrigins, cfg.Environment == envDevelopment),
+		middleware.CORS(cfg.CORS.AllowedOrigins),
 		middleware.Security(cfg),
 		middleware.RateLimit(cfg.RateLimit.General.Requests, cfg.RateLimit.General.Window),
 		middleware.ErrorHandler(logger),
