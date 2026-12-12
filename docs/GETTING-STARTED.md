@@ -187,6 +187,7 @@ make lint     # Run linter
 
 **Docker:**
 ```bash
+cp .env.example .env    # edit with production values
 docker compose up -d
 ```
 

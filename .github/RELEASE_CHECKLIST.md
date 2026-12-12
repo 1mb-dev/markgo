@@ -60,7 +60,7 @@ This checklist ensures all critical validations are performed before creating a 
   ```bash
   docker compose up -d
   sleep 30
-  docker inspect --format='{{.State.Health.Status}}' markgo-app
+  docker inspect --format='{{.State.Health.Status}}' markgo
   # Should show: healthy
   docker compose down
   ```
@@ -129,8 +129,7 @@ This checklist ensures all critical validations are performed before creating a 
   ```
 
 - [ ] **Deployment configs validated:**
-  - [ ] docker compose.yml environment variables match .env.example
-  - [ ] Dockerfile.dev (if exists) uses correct paths
+  - [ ] `docker compose config` shows ENVIRONMENT=production and the Dockerfile build
   - [ ] systemd service file (if exists) references correct binary
 
 ### 8. Security Check 🔒

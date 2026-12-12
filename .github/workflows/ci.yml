@@ -35,6 +35,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The documented `cp .env.example .env && docker compose up -d` must run this
+      # image in production mode: an override file or a dev target replaces it silently.
+      - name: Compose resolves to the production image
+        run: |
+          docker compose config --format json | jq -e '
+            .services.markgo as $m
+            | ($m.environment.ENVIRONMENT == "production")
+              and ($m.build.dockerfile == "Dockerfile")
+              and ($m.build.target == null)
+              and ($m.command == null)
+              and ([$m.ports[].target] == [8080])'
+
       - name: Build image
         run: docker build -t markgo:ci .
 

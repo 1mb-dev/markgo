@@ -210,7 +210,7 @@ markgo/
 │   │   └── img/                 # Favicons, PWA icons
 │   └── templates/               # 17 Go HTML templates
 ├── articles/                    # Markdown files (the content)
-├── deployments/                 # Dockerfile, docker-compose, systemd unit
+├── deployments/                 # nginx and systemd examples
 └── docs/                        # This documentation
 ```
 

@@ -128,7 +128,7 @@ docker: ## Build and run Docker container
 	@echo "Building Docker image..."
 	docker build -t $(DOCKER_IMAGE):$(DOCKER_TAG) .
 	@echo "Running Docker container..."
-	docker run -p 3000:3000 $(DOCKER_IMAGE):$(DOCKER_TAG)
+	docker run -p 8080:8080 $(DOCKER_IMAGE):$(DOCKER_TAG)
 
 # Utility targets
 clean: ## Clean build artifacts
