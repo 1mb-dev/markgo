@@ -11,6 +11,8 @@ cp .env.example .env    # edit with production values
 docker compose up -d
 ```
 
+Compose runs with `ENVIRONMENT=production`, so cookies are Secure: set `BASE_URL` to the public https URL and serve it through a TLS proxy (see [Reverse Proxy](#reverse-proxy)). Browsers refuse Secure cookies over plain http (Chrome and Firefox exempt localhost), so admin login fails there.
+
 The Dockerfile uses multi-stage build (golang-alpine → scratch). The image contains only the binary, templates, static assets, and articles.
 
 ## Binary + systemd

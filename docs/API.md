@@ -139,4 +139,4 @@ Responses: 200 (success), 400 (validation), 429 (rate limited).
 
 **CSRF**: Double-submit cookie on login and compose routes. Token in cookie (`_csrf`, HttpOnly, SameSite=Strict) and form field/header (`_csrf` / `X-CSRF-Token`). 1-hour expiry.
 
-**Authentication**: Session cookie (`_session`), 7-day expiry, HttpOnly, SameSite=Strict, Secure in production.
+**Authentication**: Session cookie (`_session`), 7-day expiry, HttpOnly, SameSite=Strict. Both cookies are Secure unless `ENVIRONMENT=development` and `BASE_URL` is http.
