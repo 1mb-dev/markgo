@@ -150,9 +150,6 @@ func SessionAuth(store *SessionStore) gin.HandlerFunc {
 				c.Next()
 				return
 			}
-			// Stale/invalid cookie — clear it to prevent repeated failed lookups
-			c.SetSameSite(http.SameSiteStrictMode)
-			c.SetCookie(sessionCookieName, "", -1, "/", "", false, true)
 		}
 
 		// Not authenticated — return 401 for all methods.

@@ -130,6 +130,7 @@ func TestSessionAuth_InvalidToken(t *testing.T) {
 
 	assert.True(t, c.IsAborted())
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Empty(t, w.Header().Values("Set-Cookie"), "SessionAuth sets no cookie")
 }
 
 // --- SessionAware tests ---
