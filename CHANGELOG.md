@@ -5,10 +5,32 @@ All notable changes to MarkGo will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.31.2] - 2026-12-12
+
+### Security
+
+- The image builds on Go 1.27.5, fixing GO-2026-7052, -7051, -7049, -7039, -7038 and
+  -7037 in the 1.27.4 standard library; govulncheck reports a call path from markgo for
+  each. Release binaries build on the latest 1.27 patch at tag time.
+- Bump `golang.org/x/net` from v0.60.0 to v0.65.0 (GO-2026-7052, -7051, -6866, -6860) and
+  `golang.org/x/crypto` from v0.57.0 to v0.61.0 (GO-2026-5932).
+- `CORS_ALLOWED_ORIGINS` defaults to none. Unset, it allowed `http://localhost:3000` and
+  the placeholder `https://yourdomain.com`, a domain no operator controls; development
+  still allows localhost:3000 and :3001, and neither `.env.example` nor `markgo init` sets
+  it. A `.env` from an earlier version of either sets it: keep only origins that need
+  access.
 
 ### Changed
 
+- CI scans the binary in the Docker image with `govulncheck -mode=binary`. The Security
+  job scans source on Go 1.26, so it cannot see advisories in the Go 1.27 standard library
+  the image ships with.
+- Dependabot raises indirect Go modules. `x/net` and `x/crypto` are indirect here, so
+  version updates never raised them.
+- Direct modules: `github.com/1mb-dev/goflow` 1.5.1 → 1.6.0,
+  `github.com/1mb-dev/obcache-go/v2` 2.0.2 → 2.1.1, `github.com/andybalholm/brotli`
+  1.2.6 → 1.3.0, `github.com/yuin/goldmark` 1.8.6 → 1.8.7, `golang.org/x/text`
+  0.43.0 → 0.45.0.
 - CI also runs on main daily and on manual dispatch. A Dependabot auto-merge is pushed by
   `GITHUB_TOKEN`, which starts no CI run, so main could sit on a commit CI had never seen.
 - `Dockerfile.dev` installs air v1.67.4 and delve v1.27.2 instead of `@latest`, so a
@@ -17,6 +39,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Vary: Origin` no longer depends on whether the request's origin is allowed, and CORS
+  headers go only to configured origins. A precompressed CSS or JS asset replaced
+  `Vary: Origin` with `Vary: Accept-Encoding`, so a shared cache could serve one origin's
+  `Access-Control-Allow-Origin` to another. Every origin, allowed or not, also received
+  the allow-methods, allow-headers, expose-headers and max-age headers.
+- `POST /contact` and `POST /ama/submit` answer 415 to a body not labeled
+  `application/json`. They parsed JSON whatever the label, and a `text/plain` POST is one
+  a browser sends cross-origin without a preflight, so any page could submit questions and
+  messages through its visitors, past the per-IP limit.
+- `make lint` runs again. 3.31.1 dropped the golangci-lint pin it reads from `ci.yml`, and
+  the pinned linter cannot load packages built by Go 1.27, so it now lints on the `go.mod`
+  toolchain.
 - The pre-commit secret check scans only the lines a commit adds. It grepped whole staged
   files, so a message-only amend, or any edit to a file already holding a secret-like line
   or a `${{ secrets.* }}` reference, reported secrets, and a staged file whose name held a
