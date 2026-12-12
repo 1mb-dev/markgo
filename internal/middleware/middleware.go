@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -427,12 +428,54 @@ func Logger(logger *slog.Logger) gin.HandlerFunc {
 	})
 }
 
-// SmartCacheHeaders adds basic cache headers
-func SmartCacheHeaders() gin.HandlerFunc {
+// DefaultNoCache makes every response revalidate unless its route opts in with
+// PublicMaxAge. Shared caches keep public responses whole, Set-Cookie and error
+// statuses included, and replay them to every visitor.
+func DefaultNoCache() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("Cache-Control", "public, max-age=3600")
+		c.Header("Cache-Control", "no-cache")
 		c.Next()
 	}
+}
+
+// PublicMaxAge lets shared caches keep a response for maxAge seconds. An error
+// status reverts it to no-cache, so a 404 does not outlive the missing file.
+func PublicMaxAge(maxAge int) gin.HandlerFunc {
+	value := "public, max-age=" + strconv.Itoa(maxAge)
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", value)
+		w := &publicWriter{ResponseWriter: c.Writer}
+		c.Writer = w
+		c.Next()
+		w.settle() // bodyless responses are written by gin after the chain returns
+	}
+}
+
+// publicWriter decides at the first byte, not at WriteHeader: gin's static
+// handler records a 404 up front that the file server then replaces with 200.
+type publicWriter struct {
+	gin.ResponseWriter
+}
+
+func (w *publicWriter) settle() {
+	if !w.Written() && w.Status() >= http.StatusBadRequest {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+}
+
+func (w *publicWriter) WriteHeaderNow() {
+	w.settle()
+	w.ResponseWriter.WriteHeaderNow()
+}
+
+func (w *publicWriter) Write(b []byte) (int, error) {
+	w.settle()
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *publicWriter) WriteString(s string) (int, error) {
+	w.settle()
+	return w.ResponseWriter.WriteString(s)
 }
 
 // RequestTracker adds request tracking

@@ -939,19 +939,44 @@ func TestCSRF_CookieStability(t *testing.T) {
 	})
 }
 
-// TestSmartCacheHeaders tests the smart cache headers middleware
-func TestSmartCacheHeaders(t *testing.T) {
+func TestDefaultNoCache(t *testing.T) {
 	router := setupTestRouter()
-	router.Use(SmartCacheHeaders())
+	router.Use(DefaultNoCache())
 	router.GET("/test", func(c *gin.Context) {
 		c.String(200, "ok")
 	})
 
-	req := httptest.NewRequest("GET", "/test", http.NoBody)
 	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", "/test", http.NoBody))
 
-	router.ServeHTTP(w, req)
+	assert.Equal(t, "no-cache", w.Header().Get("Cache-Control"))
+}
 
-	assert.Equal(t, 200, w.Code)
-	assert.Equal(t, "public, max-age=3600", w.Header().Get("Cache-Control"))
+func TestPublicMaxAge(t *testing.T) {
+	router := setupTestRouter()
+	router.Use(DefaultNoCache())
+	router.GET("/ok", PublicMaxAge(60), func(c *gin.Context) { c.String(200, "ok") })
+	router.GET("/redirect", PublicMaxAge(60), func(c *gin.Context) { c.Redirect(http.StatusMovedPermanently, "/ok") })
+	router.GET("/unchanged", PublicMaxAge(60), func(c *gin.Context) { c.Status(http.StatusNotModified) })
+	router.GET("/missing", PublicMaxAge(60), func(c *gin.Context) { c.String(404, "missing") })
+	router.GET("/broken", PublicMaxAge(60), func(c *gin.Context) { c.AbortWithStatus(500) })
+	router.GET("/bodyless", PublicMaxAge(60), func(c *gin.Context) { c.Status(404) })
+	router.GET("/replaced", PublicMaxAge(60), func(c *gin.Context) {
+		c.Writer.WriteHeader(404) // gin's OnlyFilesFS does this before serving the file
+		c.String(200, "file")
+	})
+
+	for path, want := range map[string]string{
+		"/ok":        "public, max-age=60",
+		"/redirect":  "public, max-age=60",
+		"/unchanged": "public, max-age=60",
+		"/missing":   "no-cache",
+		"/broken":    "no-cache",
+		"/bodyless":  "no-cache",
+		"/replaced":  "public, max-age=60",
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, http.NoBody))
+		assert.Equal(t, want, w.Header().Get("Cache-Control"), path)
+	}
 }

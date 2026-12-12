@@ -48,7 +48,7 @@
 
 | Path | Description |
 |------|-------------|
-| `/static/*` | CSS, JS, images, fonts. Cached with `Cache-Control: public, max-age=3600`. |
+| `/static/*` | CSS, JS, images, fonts. Images and fonts: `Cache-Control: public, max-age=3600`. Embedded CSS and JS: `no-cache` with a build-version ETag. |
 | `/favicon.ico` | Favicon. |
 | `/sw.js` | Service Worker (served from root for scope). |
 

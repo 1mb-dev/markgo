@@ -58,13 +58,14 @@ Applied in this order on every request:
 1. **Recovery** — Panic recovery with type-aware logging
 2. **Logger** — Structured request logging (static assets demoted to debug)
 3. **Performance** — X-Response-Time header, slow request warnings (>1s)
-4. **SmartCacheHeaders** — Default `Cache-Control: public, max-age=3600`
+4. **DefaultNoCache** — Default `Cache-Control: no-cache`; routes opt in to shared caching
 5. **CORS** — Exact origin matching with Vary header
 6. **Security** — X-Content-Type-Options, X-Frame-Options, Referrer-Policy
 7. **RateLimit** — Sliding window per IP, excludes static assets
 8. **ErrorHandler** — Centralized error logging
 
 Route-specific middleware:
+- **Static, uploads, `/sw.js`, `/favicon.ico`, `/robots.txt`, `/humans.txt`, `/manifest.json`**: PublicMaxAge (`public, max-age=3600`, back to `no-cache` on an error status). Feeds and the sitemap set the same value in their handlers
 - **Login routes**: CSRF (double-submit cookie)
 - **Contact**: Stricter rate limit
 - **Compose routes**: SoftSessionAuth + NoCache + CSRF

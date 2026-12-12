@@ -33,6 +33,8 @@ import (
 
 const (
 	envDevelopment = "development"
+	// publicMaxAge is the shared-cache lifetime for the routes that opt in.
+	publicMaxAge = 3600
 )
 
 // Run starts the MarkGo HTTP server.
@@ -275,7 +277,7 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *service
 		middleware.RecoveryWithErrorHandler(logger),
 		middleware.Logger(logger),
 		middleware.Performance(logger),
-		middleware.SmartCacheHeaders(),
+		middleware.DefaultNoCache(),
 		middleware.CORS(cfg.CORS.AllowedOrigins, cfg.Environment == envDevelopment),
 		middleware.Security(cfg),
 		middleware.RateLimit(cfg.RateLimit.General.Requests, cfg.RateLimit.General.Window),
@@ -389,7 +391,7 @@ func mountStatic(router *gin.Engine, staticSub fs.FS, cfg *config.Config, logger
 	// ETag instead of dropping the whole tree to uncompressed (#128).
 	table := buildPrecompressTable(staticSub, swCacheVersion(constants.AppVersion), logger)
 	staticGroup := router.Group(staticURLPrefix)
-	staticGroup.Use(precompressedStatic(table, overlay))
+	staticGroup.Use(middleware.PublicMaxAge(publicMaxAge), precompressedStatic(table, overlay))
 	staticGroup.StaticFS("/", &gin.OnlyFilesFS{FileSystem: staticFS})
 }
 
@@ -463,7 +465,7 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 	if dirExists(cfg.StaticPath) {
 		swLocalFS = http.Dir(cfg.StaticPath)
 	}
-	registerGET(router, "/sw.js", serveSwJs(swLocalFS, swBody, swModTime, logger))
+	registerGET(router, "/sw.js", middleware.PublicMaxAge(publicMaxAge), serveSwJs(swLocalFS, swBody, swModTime, logger))
 	// Uploaded assets — filesystem only, never embedded
 	if cfg.Upload.Path != "" {
 		if err := os.MkdirAll(cfg.Upload.Path, 0o755); err != nil { //nolint:gosec // upload dir needs to be accessible
@@ -482,7 +484,7 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 		// Security headers: nosniff prevents browsers from MIME-sniffing HTML
 		// inside benign extensions; attachment forces download instead of inline render.
 		uploadsGroup := router.Group("/uploads")
-		uploadsGroup.Use(func(c *gin.Context) {
+		uploadsGroup.Use(middleware.PublicMaxAge(publicMaxAge), func(c *gin.Context) {
 			c.Header("X-Content-Type-Options", "nosniff")
 			ext := strings.ToLower(filepath.Ext(c.Request.URL.Path))
 			switch ext {
@@ -497,17 +499,17 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 	}
 
 	// Redirect legacy /favicon.ico to SVG favicon
-	registerGET(router, "/favicon.ico", func(c *gin.Context) {
+	registerGET(router, "/favicon.ico", middleware.PublicMaxAge(publicMaxAge), func(c *gin.Context) {
 		c.Redirect(http.StatusMovedPermanently, "/static/img/favicon.svg")
 	})
-	registerGET(router, "/robots.txt", h.Syndication.RobotsTxt)
-	registerGET(router, "/humans.txt", h.Syndication.HumansTxt)
+	registerGET(router, "/robots.txt", middleware.PublicMaxAge(publicMaxAge), h.Syndication.RobotsTxt)
+	registerGET(router, "/humans.txt", middleware.PublicMaxAge(publicMaxAge), h.Syndication.HumansTxt)
 
 	// Health check, manifest, offline (public — used by uptime probes + PWA)
 	// /metrics moved into the admin group (line ~419) — it returns admin-tier
 	// data (memory, goroutines, environment) and must not be public.
 	registerGET(router, "/health", h.Health.Health)
-	registerGET(router, "/manifest.json", h.Health.Manifest)
+	registerGET(router, "/manifest.json", middleware.PublicMaxAge(publicMaxAge), h.Health.Manifest)
 	registerGET(router, "/offline", h.Health.Offline)
 
 	// Public routes
