@@ -3,6 +3,7 @@ package services
 import (
 	"bufio"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -59,13 +60,13 @@ func sendWithin(t *testing.T, svc *EmailService, limit time.Duration) error {
 
 func TestSendContactMessage_StalledServerTimesOut(t *testing.T) {
 	silent := fakeSMTP(t, func(c net.Conn) { _, _ = bufio.NewReader(c).ReadString(0) })
-	require.Error(t, sendWithin(t, smtpTestService(silent, 200*time.Millisecond), 3*time.Second))
+	require.ErrorIs(t, sendWithin(t, smtpTestService(silent, 200*time.Millisecond), 3*time.Second), os.ErrDeadlineExceeded)
 
 	afterHello := fakeSMTP(t, func(c net.Conn) {
 		_, _ = c.Write([]byte("220 fake\r\n"))
 		_, _ = bufio.NewReader(c).ReadString(0)
 	})
-	require.Error(t, sendWithin(t, smtpTestService(afterHello, 200*time.Millisecond), 3*time.Second))
+	require.ErrorIs(t, sendWithin(t, smtpTestService(afterHello, 200*time.Millisecond), 3*time.Second), os.ErrDeadlineExceeded)
 }
 
 func TestSendContactMessage_DeliversThroughAuth(t *testing.T) {

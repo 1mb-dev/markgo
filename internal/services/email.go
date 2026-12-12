@@ -267,6 +267,11 @@ func sendMail(addr, host string, timeout time.Duration, auth smtp.Auth, from, to
 
 // converse runs SendMail's exchange: STARTTLS when offered, AUTH, one message.
 func converse(c *smtp.Client, host string, auth smtp.Auth, from, to string, msg []byte) error {
+	// Extension swallows the EHLO error; without this a stalled or refused EHLO
+	// is reported as "server doesn't support AUTH".
+	if err := c.Hello("localhost"); err != nil {
+		return err
+	}
 	if ok, _ := c.Extension("STARTTLS"); ok {
 		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
 			return err
