@@ -29,6 +29,12 @@ func isPublic(h http.Header) bool {
 	return strings.Contains(h.Get("Cache-Control"), "public")
 }
 
+// revalidates is the default half: no Cache-Control at all lets a shared cache
+// store the response heuristically, so "not public" is not enough.
+func revalidates(cc string) bool {
+	return !strings.Contains(cc, "public") && (strings.Contains(cc, "no-cache") || strings.Contains(cc, "no-store"))
+}
+
 func TestCacheControl_PublicOnlyWhereOptedIn(t *testing.T) {
 	router := newAdminRouter(t)
 	upload := filepath.Join(os.Getenv("UPLOAD_PATH"), "post", "pic.png")
@@ -63,8 +69,8 @@ func TestCacheControl_PublicOnlyWhereOptedIn(t *testing.T) {
 	}
 	for _, p := range paths {
 		w := serve(router, http.MethodGet, p, nil)
-		if isPublic(w.Header()) {
-			t.Errorf("GET %s (status %d) Cache-Control=%q, want not public", p, w.Code, w.Header().Get("Cache-Control"))
+		if cc := w.Header().Get("Cache-Control"); !revalidates(cc) {
+			t.Errorf("GET %s (status %d) Cache-Control=%q, want no-cache or no-store", p, w.Code, cc)
 		}
 	}
 
