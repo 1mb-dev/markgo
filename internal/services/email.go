@@ -298,5 +298,8 @@ func converse(c *smtp.Client, host string, auth smtp.Auth, from, to string, msg 
 	if err != nil {
 		return err
 	}
-	return c.Quit()
+	// The server took the message at DATA's 250; a failed QUIT must not report it
+	// unsent, or the visitor resends and the owner gets two copies.
+	_ = c.Quit() //nolint:errcheck // deliberate, see above
+	return nil
 }

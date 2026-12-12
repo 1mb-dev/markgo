@@ -68,7 +68,30 @@ func TestSendContactMessage_StalledServerTimesOut(t *testing.T) {
 
 func TestSendContactMessage_DeliversThroughAuth(t *testing.T) {
 	got := make(chan string, 1)
-	port := fakeSMTP(t, func(c net.Conn) {
+	port := fakeSMTP(t, authServer(got, true))
+
+	require.NoError(t, sendWithin(t, smtpTestService(port), 3*time.Second))
+	select {
+	case msg := <-got:
+		assert.Contains(t, msg, "Subject: [TestBlog] Contact Form: Hi")
+	case <-time.After(time.Second):
+		t.Fatal("server never received the message")
+	}
+}
+
+// Once DATA is accepted the message is the server's; a stalled QUIT must not
+// report it unsent, or the visitor resends and the owner gets two copies.
+func TestSendContactMessage_AcceptedMessageIgnoresQuit(t *testing.T) {
+	got := make(chan string, 1)
+	port := fakeSMTP(t, authServer(got, false))
+
+	require.NoError(t, sendWithin(t, smtpTestService(port), 3*time.Second))
+	assert.NotEmpty(t, <-got)
+}
+
+// authServer speaks just enough SMTP with AUTH PLAIN; answerQuit false stalls on QUIT.
+func authServer(got chan<- string, answerQuit bool) func(net.Conn) {
+	return func(c net.Conn) {
 		r := bufio.NewReader(c)
 		reply := func(s string) { _, _ = c.Write([]byte(s + "\r\n")) }
 		reply("220 fake")
@@ -101,19 +124,13 @@ func TestSendContactMessage_DeliversThroughAuth(t *testing.T) {
 				inData = true
 				reply("354 go")
 			case "QUIT":
-				reply("221 bye")
-				return
+				if answerQuit {
+					reply("221 bye")
+					return
+				}
 			default:
 				reply("502 no")
 			}
 		}
-	})
-
-	require.NoError(t, sendWithin(t, smtpTestService(port), 3*time.Second))
-	select {
-	case msg := <-got:
-		assert.Contains(t, msg, "Subject: [TestBlog] Contact Form: Hi")
-	case <-time.After(time.Second):
-		t.Fatal("server never received the message")
 	}
 }
