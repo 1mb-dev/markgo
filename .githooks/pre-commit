@@ -22,12 +22,14 @@ patterns="password\s*[=:]\s*['\"][^'\"]{8,}['\"]|secret\s*[=:]\s*['\"][^'\"]{16,
 # with `+`), with `${{ ... }}` expressions stripped so a workflow's secret reference is not a hit.
 # -z: without it non-ASCII paths come back quoted and match nothing. A rename is diffed with
 # both paths so only its added lines are read; the new path alone reads as a whole new file.
+# A copy record carries two paths, like a rename. --no-ext-diff, --no-color and
+# --literal-pathspecs keep user diff config and a name starting with `:` from emptying the scan.
 # `|| true`: the loop's status is its last grep's, and set -e would exit on it silently.
-hits=$(git diff --cached --name-status -z --diff-filter=ACMR |
+hits=$(git diff --cached --name-status -z --no-color --diff-filter=ACMR |
     while IFS= read -r -d '' st && IFS= read -r -d '' f; do
         paths=("$f")
-        if [[ $st == R* ]]; then IFS= read -r -d '' f; paths+=("$f"); fi
-        git diff --cached -U0 -M -- "${paths[@]}" | awk '/^@@/ { body = 1; next } body && /^\+/' |
+        if [[ $st == [RC]* ]]; then IFS= read -r -d '' f; paths+=("$f"); fi
+        git --literal-pathspecs diff --cached --no-ext-diff --no-color -U0 -M -- "${paths[@]}" | awk '/^@@/ { body = 1; next } body && /^\+/' |
             sed 's/\${{[^}]*}}//g' | grep -qE "$patterns" && echo "$f"
     done || true)
 if [ -n "$hits" ]; then
