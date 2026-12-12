@@ -34,9 +34,17 @@ if ! (set -o pipefail
     FAILED=1
 else
     # The index copy, as CI will see it: a working-tree edit must not hide a staged secret.
-    if git cat-file -e :.gitleaksignore 2>/dev/null; then
-        git cat-file blob :.gitleaksignore > "$scan_dir/.gitleaksignore"
-    fi
+    # Regular files only: checkout-index writes a staged symlink as a link, which the
+    # redirect below and gitleaks would both follow.
+    ignore_mode=$(git ls-files -s -- .gitleaksignore | cut -d' ' -f1)
+    case "$ignore_mode" in
+        "") ;;
+        100644|100755) git cat-file blob :.gitleaksignore > "$scan_dir/.gitleaksignore" ;;
+        *)
+            echo -e "${RED}✗ .gitleaksignore must be a regular file${NC}"
+            FAILED=1
+            ;;
+    esac
     if ! (cd "$scan_dir" && gitleaks dir --no-banner --redact --verbose --log-level warn .); then
         echo -e "${RED}✗ Potential secrets detected in staged files${NC}"
         echo "Remove them, or add a reviewed fingerprint to .gitleaksignore"
