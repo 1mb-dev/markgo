@@ -533,13 +533,13 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 	})
 	// Contact: no CSRF (public form, no session side effects, JSON-only, rate-limited)
 	contactGroup := router.Group("/contact")
-	contactGroup.Use(middleware.RateLimit(cfg.RateLimit.Contact.Requests, cfg.RateLimit.Contact.Window))
+	contactGroup.Use(middleware.RequireJSON(), middleware.RateLimit(cfg.RateLimit.Contact.Requests, cfg.RateLimit.Contact.Window))
 	contactGroup.POST("", h.Contact.Submit)
 
 	// AMA: public submission, rate-limited (reuses contact config), no CSRF (public, JSON-only)
 	if h.AMA != nil {
 		amaGroup := router.Group("/ama")
-		amaGroup.Use(middleware.RateLimit(cfg.RateLimit.Contact.Requests, cfg.RateLimit.Contact.Window))
+		amaGroup.Use(middleware.RequireJSON(), middleware.RateLimit(cfg.RateLimit.Contact.Requests, cfg.RateLimit.Contact.Window))
 		amaGroup.POST("/submit", h.AMA.Submit)
 	}
 
