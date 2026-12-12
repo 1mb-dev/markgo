@@ -81,7 +81,7 @@ We welcome feature suggestions! Please:
    ```
 
    This installs hooks that run before each commit:
-   - Secret detection (prevents credential leaks)
+   - Secret detection with gitleaks, which must be installed (`brew install gitleaks`)
    - Code formatting check (gofmt)
    - Go vet analysis
    - Tests execution
