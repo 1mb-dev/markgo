@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"errors"
 	"log/slog"
 	"os"
@@ -38,6 +39,33 @@ func TestNewEmailService(t *testing.T) {
 				assert.NotNil(t, service.auth)
 			} else {
 				assert.Nil(t, service.auth)
+			}
+		})
+	}
+}
+
+func TestNewEmailService_WarnsOnImplicitTLSPort(t *testing.T) {
+	creds := config.EmailConfig{Host: "smtp.example.com", Username: "u", Password: "p"}
+	tests := []struct {
+		name string
+		port int
+		cfg  config.EmailConfig
+		warn bool
+	}{
+		{"465 with credentials", 465, creds, true},
+		{"587 with credentials", 587, creds, false},
+		{"465 without credentials", 465, config.EmailConfig{Host: "smtp.example.com"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			cfg := tt.cfg
+			cfg.Port = tt.port
+			NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+			if tt.warn {
+				assert.Contains(t, buf.String(), "EMAIL_PORT 465")
+			} else {
+				assert.Empty(t, buf.String())
 			}
 		})
 	}

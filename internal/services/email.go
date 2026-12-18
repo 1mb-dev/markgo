@@ -42,6 +42,10 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 	var auth smtp.Auth
 	if cfg.Username != "" && cfg.Password != "" {
 		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
+		if cfg.Port == 465 {
+			logger.Warn("EMAIL_PORT 465 (implicit TLS) is not supported; contact mail will time out. Use 587 (STARTTLS)",
+				"host", cfg.Host)
+		}
 	}
 
 	return &EmailService{
