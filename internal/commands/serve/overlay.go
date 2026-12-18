@@ -18,6 +18,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -30,7 +32,22 @@ type overlayFS struct {
 }
 
 func newOverlayFS(local, embedded http.FileSystem, logger *slog.Logger) *overlayFS {
-	return &overlayFS{local: local, embedded: embedded, logger: logger}
+	return &overlayFS{local: noDotfiles{local}, embedded: embedded, logger: logger}
+}
+
+// noDotfiles hides every path with a segment starting with "." from the
+// operator tree: STATIC_PATH set to a project root would otherwise serve .env
+// and .git. Hidden paths read as absent, so they fall through to the embedded
+// tree, which ships no dotfiles (web/embed_test.go).
+type noDotfiles struct{ http.FileSystem }
+
+func (d noDotfiles) Open(name string) (http.File, error) {
+	for _, seg := range strings.Split(path.Clean("/"+name), "/") {
+		if strings.HasPrefix(seg, ".") {
+			return nil, fs.ErrNotExist
+		}
+	}
+	return d.FileSystem.Open(name)
 }
 
 // Open returns the local file if present, otherwise the embedded file.
