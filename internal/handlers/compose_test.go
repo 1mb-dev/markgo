@@ -2005,3 +2005,41 @@ func TestHandleEdit_OversizedBody(t *testing.T) {
 
 	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 }
+
+// An over-long field is the operator's to fix: both form paths re-render with
+// the reason and a 400, never the generic 500 retry message.
+func TestComposeForms_OverLongTitleIs400(t *testing.T) {
+	long := strings.Repeat("a", 501)
+	for _, tc := range []struct{ name, path, route string }{
+		{"submit", "/compose", "/compose"},
+		{"edit", "/compose/edit/existing-post", "/compose/edit/:slug"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			writeDraftArticle(t, tmpDir, "existing-post", false)
+			cfg := &config.Config{Environment: "test", ArticlesPath: tmpDir, Blog: config.BlogConfig{Title: "Test Blog"}}
+			tpl := &MockTemplateService{}
+			base := NewBaseHandler(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), tpl, &BuildInfo{Version: "test"}, &MockSEOService{})
+			handler := NewComposeHandler(base, compose.NewService(tmpDir, "Author"), &MockArticleService{}, &MockMarkdownRenderer{})
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set("csrf_secure", false)
+				c.Next()
+			})
+			if tc.name == "submit" {
+				router.POST(tc.route, handler.HandleSubmit)
+			} else {
+				router.POST(tc.route, handler.HandleEdit)
+			}
+
+			form := url.Values{"content": {"Body text."}, "title": {long}, "_csrf": {"test-token"}}
+			req := httptest.NewRequest("POST", tc.path, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, "The title is longer than 500 characters.", tpl.LastData["error"])
+		})
+	}
+}

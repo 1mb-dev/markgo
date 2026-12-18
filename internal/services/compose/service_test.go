@@ -755,3 +755,38 @@ func TestLoadUpdateArticle_PreservesQuestion(t *testing.T) {
 	assert.Equal(t, "Plain files win on backup, portability, and forkability.", answered.Content)
 	assert.False(t, answered.Draft)
 }
+
+// Title and description are frontmatter, written verbatim; each is capped in
+// characters, so a limit of multibyte text is still accepted.
+func TestFieldLengthLimits(t *testing.T) {
+	long := strings.Repeat("a", 501)
+	atLimit := strings.Repeat("é", 500)
+	for _, tc := range []struct {
+		name  string
+		input Input
+		field string
+	}{
+		{"title over", Input{Title: long, Content: "body"}, "title"},
+		{"description over", Input{Title: "T", Description: long, Content: "body"}, "description"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			svc := NewService(dir, "Author")
+
+			_, err := svc.CreatePost(&tc.input)
+			require.ErrorIs(t, err, apperrors.ErrValidation)
+			assert.Contains(t, err.Error(), tc.field)
+			files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
+			assert.Empty(t, files, "nothing is written")
+
+			slug, err := svc.CreatePost(&Input{Title: "Existing", Content: "body"})
+			require.NoError(t, err)
+			_, err = svc.UpdateArticle(slug, &tc.input)
+			require.ErrorIs(t, err, apperrors.ErrValidation)
+		})
+	}
+
+	svc := NewService(t.TempDir(), "Author")
+	_, err := svc.CreatePost(&Input{Title: atLimit, Description: atLimit, Content: "body"})
+	require.NoError(t, err)
+}

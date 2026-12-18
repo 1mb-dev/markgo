@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -57,6 +58,41 @@ type Input struct {
 	Slug string `json:"slug"`
 }
 
+// Frontmatter text limits, in characters. Content has none of its own: the
+// body cap on every compose route already bounds it.
+const (
+	MaxTitleLength       = 500
+	MaxDescriptionLength = 500
+)
+
+// LengthError is a field over its limit. It is an apperrors.ErrValidation, and
+// its message is fit to show the operator.
+type LengthError struct {
+	Field string
+	Max   int
+}
+
+func (e *LengthError) Error() string {
+	return fmt.Sprintf("%s is longer than %d characters", e.Field, e.Max)
+}
+
+func (e *LengthError) Unwrap() error { return apperrors.ErrValidation }
+
+func checkLengths(input *Input) error {
+	for _, f := range []struct {
+		name, value string
+		limit       int
+	}{
+		{"title", input.Title, MaxTitleLength},
+		{"description", input.Description, MaxDescriptionLength},
+	} {
+		if utf8.RuneCountInString(f.value) > f.limit {
+			return &LengthError{Field: f.name, Max: f.limit}
+		}
+	}
+	return nil
+}
+
 // CreatePost creates a new markdown post file from compose input.
 // Returns the generated slug.
 //
@@ -65,6 +101,9 @@ type Input struct {
 // All other types derive their slug from title or fall back to a
 // timestamp-prefixed slug.
 func (s *Service) CreatePost(input *Input) (string, error) {
+	if err := checkLengths(input); err != nil {
+		return "", err
+	}
 	now := time.Now()
 
 	var slug string
@@ -247,6 +286,9 @@ func (s *Service) LoadArticle(slug string) (*Input, error) {
 // Returns the previous frontmatter banner value (empty when unset) so
 // callers can clean up orphan uploads on swap or remove.
 func (s *Service) UpdateArticle(slug string, input *Input) (prevBanner string, err error) {
+	if lengthErr := checkLengths(input); lengthErr != nil {
+		return "", lengthErr
+	}
 	filePath, existingContent, err := s.findFileBySlug(slug)
 	if err != nil {
 		return "", err

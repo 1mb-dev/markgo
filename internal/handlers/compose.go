@@ -230,10 +230,13 @@ func (h *ComposeHandler) HandleEdit(c *gin.Context) {
 
 	prevBanner, err := h.composeService.UpdateArticle(slug, &input)
 	if err != nil {
-		h.logger.Error("Failed to update post", "error", err, "slug", slug)
+		status, msg := composeFailure(err, "Failed to update post. Please try again.")
+		if status == http.StatusInternalServerError {
+			h.logger.Error("Failed to update post", "error", err, "slug", slug)
+		}
 		data := h.buildBaseTemplateData("Edit - " + h.config.Blog.Title)
 		data["template"] = templateCompose
-		data["error"] = "Failed to update post. Please try again."
+		data["error"] = msg
 		data["input"] = input
 		data["editing"] = true
 		data["slug"] = slug
@@ -245,7 +248,7 @@ func (h *ComposeHandler) HandleEdit(c *gin.Context) {
 		if c.IsAborted() {
 			return
 		}
-		h.renderHTML(c, http.StatusInternalServerError, "base.html", data)
+		h.renderHTML(c, status, "base.html", data)
 		return
 	}
 	compose.UnlinkOwnedUpload(prevBanner, input.Banner, slug, h.config.Upload.Path, h.logger)
@@ -332,10 +335,13 @@ func (h *ComposeHandler) HandleSubmit(c *gin.Context) {
 
 	slug, err := h.composeService.CreatePost(&input)
 	if err != nil {
-		h.logger.Error("Failed to create post", "error", err)
+		status, msg := composeFailure(err, "Failed to create post. Please try again.")
+		if status == http.StatusInternalServerError {
+			h.logger.Error("Failed to create post", "error", err)
+		}
 		data := h.buildBaseTemplateData("Compose - " + h.config.Blog.Title)
 		data["template"] = templateCompose
-		data["error"] = "Failed to create post. Please try again."
+		data["error"] = msg
 		data["input"] = input
 		if input.Type == articlepkg.TypePage {
 			data["mode"] = articlepkg.TypePage
@@ -344,7 +350,7 @@ func (h *ComposeHandler) HandleSubmit(c *gin.Context) {
 		if c.IsAborted() {
 			return
 		}
-		h.renderHTML(c, http.StatusInternalServerError, "base.html", data)
+		h.renderHTML(c, status, "base.html", data)
 		return
 	}
 
@@ -523,4 +529,14 @@ func (h *ComposeHandler) PublishDraft(c *gin.Context) {
 // wordCount returns an approximate word count by splitting on whitespace.
 func wordCount(s string) int {
 	return len(strings.Fields(s))
+}
+
+// composeFailure maps a compose service error to the form's status and message:
+// a field over its limit is the operator's to fix, anything else is ours.
+func composeFailure(err error, fallback string) (int, string) {
+	var lengthErr *compose.LengthError
+	if errors.As(err, &lengthErr) {
+		return http.StatusBadRequest, "The " + lengthErr.Error() + "."
+	}
+	return http.StatusInternalServerError, fallback
 }
