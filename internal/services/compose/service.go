@@ -93,18 +93,19 @@ func checkLengths(input *Input) error {
 	return nil
 }
 
-// checkChangedLengths holds only new input to the limits: publishing a draft or
-// answering an AMA passes stored fields back, and a hand-written value over a
-// limit must round-trip.
+// checkChangedLengths rejects a field only when it grows past both its limit
+// and its stored value. A hand-written value over a limit must round-trip, and
+// it comes back altered: publishing a draft or answering an AMA passes it as
+// stored, but an edit form's text input strips its newlines.
 func checkChangedLengths(input *Input, stored map[string]any) error {
-	changed := *input
-	if changed.Title == stringFieldOr(stored, "title", "") {
-		changed.Title = ""
+	grown := *input
+	if utf8.RuneCountInString(grown.Title) <= utf8.RuneCountInString(stringFieldOr(stored, "title", "")) {
+		grown.Title = ""
 	}
-	if changed.Description == stringFieldOr(stored, "description", "") {
-		changed.Description = ""
+	if utf8.RuneCountInString(grown.Description) <= utf8.RuneCountInString(stringFieldOr(stored, "description", "")) {
+		grown.Description = ""
 	}
-	return checkLengths(&changed)
+	return checkLengths(&grown)
 }
 
 // CreatePost creates a new markdown post file from compose input.

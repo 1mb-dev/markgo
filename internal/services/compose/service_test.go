@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -811,4 +812,45 @@ func TestUpdateArticle_StoredOverLongValueRoundTrips(t *testing.T) {
 	input.Description = long + "x"
 	_, err = svc.UpdateArticle("hand-written", input)
 	require.ErrorIs(t, err, apperrors.ErrValidation, "a changed over-long description is new input")
+}
+
+// A text input strips newlines from its value, so an edit form posts a stored
+// block-scalar description back without them: that is not new input.
+func TestUpdateArticle_BrowserStrippedBlockScalarRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	line := strings.Repeat("w", 60)
+	var folded, literal strings.Builder
+	for range 10 {
+		folded.WriteString("  " + line + "\n")
+		literal.WriteString("  " + line + "\n")
+	}
+	for _, tc := range []struct{ name, block string }{
+		{"folded", ">\n" + folded.String()},
+		{"literal", "|\n" + literal.String()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			slug := "block-" + tc.name
+			body := "---\ntitle: Block " + tc.name + "\nslug: " + slug + "\ndescription: " + tc.block + "---\n\nBody.\n"
+			require.NoError(t, os.WriteFile(filepath.Join(dir, slug+".md"), []byte(body), 0o600))
+			svc := NewService(dir, "Author")
+
+			stored, err := svc.LoadArticle(slug)
+			require.NoError(t, err)
+			require.Greater(t, utf8.RuneCountInString(stored.Description), MaxDescriptionLength)
+
+			posted := *stored
+			posted.Description = strings.NewReplacer("\r", "", "\n", "").Replace(stored.Description)
+			posted.Content = "Edited body."
+			_, err = svc.UpdateArticle(slug, &posted)
+			require.NoError(t, err, "an edit that only touches the body must save")
+
+			posted.Description = posted.Description[:550]
+			_, err = svc.UpdateArticle(slug, &posted)
+			require.NoError(t, err, "shortened but still over the limit: no longer than the stored value")
+
+			posted.Description = strings.Repeat("y", 700)
+			_, err = svc.UpdateArticle(slug, &posted)
+			require.ErrorIs(t, err, apperrors.ErrValidation, "growing past the stored value and the limit is new input")
+		})
+	}
 }
