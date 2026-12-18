@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -20,7 +21,7 @@ const testBlogTitle = "TestBlog"
 
 func newTestEmailService(cfg *config.EmailConfig) *EmailService {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	return NewEmailService(cfg, testBlogTitle, logger)
+	return NewEmailService(cfg, testBlogTitle, 0, logger)
 }
 
 func TestNewEmailService(t *testing.T) {
@@ -63,7 +64,7 @@ func TestNewEmailService_ImplicitTLSPortDisablesContact(t *testing.T) {
 			var buf bytes.Buffer
 			cfg := creds
 			cfg.Port = tt.port
-			svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+			svc := NewEmailService(&cfg, testBlogTitle, 0, slog.New(slog.NewTextHandler(&buf, nil)))
 
 			assert.Equal(t, tt.enabled, cfg.Enabled())
 			assert.Equal(t, tt.enabled, svc.enabled)
@@ -98,7 +99,7 @@ func TestNewEmailService_WarnsOnPartialSetup(t *testing.T) {
 			var buf bytes.Buffer
 			cfg := defaults
 			tt.mutate(&cfg)
-			NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+			NewEmailService(&cfg, testBlogTitle, 0, slog.New(slog.NewTextHandler(&buf, nil)))
 			if tt.warn {
 				assert.Contains(t, buf.String(), "Contact form disabled: invalid email configuration")
 			} else {
@@ -111,7 +112,7 @@ func TestNewEmailService_WarnsOnPartialSetup(t *testing.T) {
 func TestNewEmailService_InvalidConfigDisablesContact(t *testing.T) {
 	var buf bytes.Buffer
 	cfg := config.EmailConfig{Host: "127.0.0.1", Port: 1, Username: "u", Password: "p", From: "not-an-email", To: "b@example.com"}
-	svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+	svc := NewEmailService(&cfg, testBlogTitle, 0, slog.New(slog.NewTextHandler(&buf, nil)))
 
 	assert.Contains(t, buf.String(), "Contact form disabled")
 	err := svc.SendContactMessage(&models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"})
@@ -205,8 +206,45 @@ func TestEmailService_ContactSubject(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	for _, tc := range cases {
 		t.Run(tc.blogTitle+"|"+tc.input, func(t *testing.T) {
-			svc := NewEmailService(&config.EmailConfig{}, tc.blogTitle, logger)
+			svc := NewEmailService(&config.EmailConfig{}, tc.blogTitle, 0, logger)
 			assert.Equal(t, tc.want, svc.contactSubject(tc.input))
+		})
+	}
+}
+
+func TestSMTPBudget(t *testing.T) {
+	for _, tc := range []struct {
+		write, want time.Duration
+	}{
+		{0, smtpTimeout},
+		{15 * time.Second, 10 * time.Second},
+		{60 * time.Second, smtpTimeout},
+		{900 * time.Millisecond, 600 * time.Millisecond},
+	} {
+		assert.Equal(t, tc.want, smtpBudget(tc.write), "write timeout %v", tc.write)
+	}
+}
+
+// A shortened deadline is said once at startup, and only where the form is on.
+func TestNewEmailService_WarnsWhenWriteTimeoutShortensDeadline(t *testing.T) {
+	working := config.EmailConfig{Host: "smtp.example.com", Port: 587, Username: "u", Password: "p", From: "blog@example.com", To: "me@example.com"}
+	for _, tc := range []struct {
+		name  string
+		cfg   config.EmailConfig
+		write time.Duration
+		warn  bool
+	}{
+		{"default write timeout", working, 15 * time.Second, false},
+		{"short write timeout", working, 3 * time.Second, true},
+		{"short write timeout, email off", config.EmailConfig{Port: 587, From: "noreply@yourdomain.com"}, 3 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			svc := NewEmailService(&tc.cfg, testBlogTitle, tc.write, slog.New(slog.NewTextHandler(&buf, nil)))
+			assert.Equal(t, tc.warn, strings.Contains(buf.String(), "SERVER_WRITE_TIMEOUT shortens"), buf.String())
+			if tc.warn {
+				assert.Equal(t, 2*time.Second, svc.smtpTimeout)
+			}
 		})
 	}
 }

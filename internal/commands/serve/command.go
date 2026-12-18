@@ -203,7 +203,7 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *middlew
 
 	go runOrphanSweep(cfg, articleService, logger)
 
-	emailService := services.NewEmailService(&cfg.Email, cfg.Blog.Title, logger)
+	emailService := services.NewEmailService(&cfg.Email, cfg.Blog.Title, cfg.Server.WriteTimeout, logger)
 	composeService := compose.NewService(cfg.ArticlesPath, cfg.Blog.Author)
 
 	// Initialize SEO helper (stateless utility)

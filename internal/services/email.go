@@ -35,15 +35,25 @@ type EmailService struct {
 	smtpTimeout time.Duration
 }
 
-// smtpTimeout bounds the whole SMTP conversation, dial included. It must stay
-// below SERVER_WRITE_TIMEOUT (default 15s), or the visitor gets a cut connection
-// instead of the error response.
+// smtpTimeout bounds the whole SMTP conversation, dial included, at the default
+// SERVER_WRITE_TIMEOUT of 15s. smtpBudget shrinks it under a shorter one.
 const smtpTimeout = 10 * time.Second
+
+// smtpBudget keeps the send inside the server's write timeout with a third left
+// for the response: the send is synchronous, and a send that outlives the write
+// deadline cuts the visitor's connection, so they resend and the owner gets two
+// copies. A zero write timeout means none.
+func smtpBudget(writeTimeout time.Duration) time.Duration {
+	if writeTimeout <= 0 {
+		return smtpTimeout
+	}
+	return min(smtpTimeout, writeTimeout*2/3)
+}
 
 // NewEmailService creates a new EmailService instance. blogTitle is the
 // configured Blog.Title; it prefixes subjects so owners see their blog's
-// identity, not the engine name.
-func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Logger) *EmailService {
+// identity, not the engine name. writeTimeout is SERVER_WRITE_TIMEOUT.
+func NewEmailService(cfg *config.EmailConfig, blogTitle string, writeTimeout time.Duration, logger *slog.Logger) *EmailService {
 	var auth smtp.Auth
 	if cfg.Username != "" && cfg.Password != "" {
 		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
@@ -51,6 +61,11 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 	envelopeFrom, envelopeTo, err := cfg.Envelope()
 	if err != nil && (cfg.Host != "" || cfg.Username != "" || cfg.Password != "") {
 		logger.Warn("Contact form disabled: invalid email configuration", "error", err)
+	}
+	budget := smtpBudget(writeTimeout)
+	if err == nil && budget < smtpTimeout {
+		logger.Warn("SERVER_WRITE_TIMEOUT shortens the contact form's mail deadline",
+			"write_timeout", writeTimeout, "smtp_deadline", budget, "default_smtp_deadline", smtpTimeout)
 	}
 
 	return &EmailService{
@@ -63,7 +78,7 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 		envelopeFrom: envelopeFrom,
 		envelopeTo:   envelopeTo,
 
-		smtpTimeout: smtpTimeout,
+		smtpTimeout: budget,
 	}
 }
 
