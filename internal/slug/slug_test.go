@@ -216,6 +216,7 @@ func TestFromTitle(t *testing.T) {
 		{"short title is Generate", "Hello, World!", "hello-world"},
 		{"cut at the last hyphen that fits", long, strings.TrimSuffix(strings.Repeat("autumn-leaves-", 7), "-")},
 		{"one long word is cut at the limit", strings.Repeat("a", 150), strings.Repeat("a", MaxLength)},
+		{"an early hyphen does not leave a stub", "I " + strings.Repeat("a", 150), "i-" + strings.Repeat("a", MaxLength-2)},
 		{"empty stays empty", "!!!", ""},
 	}
 	for _, tc := range cases {
