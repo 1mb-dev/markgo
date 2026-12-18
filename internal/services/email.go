@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,8 +94,8 @@ func (e *EmailService) sendEmail(to, subject, body string) error {
 		return err
 	}
 
-	// Connect to SMTP server
-	addr := fmt.Sprintf("%s:%d", e.config.Host, e.config.Port)
+	// EMAIL_HOST may hold a bracketed IPv6 literal; JoinHostPort adds its own brackets.
+	addr := net.JoinHostPort(strings.Trim(e.config.Host, "[]"), strconv.Itoa(e.config.Port))
 
 	e.logger.Debug("Sending email",
 		"host", e.config.Host,
