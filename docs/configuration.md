@@ -192,12 +192,12 @@ Session: cookie-based, 7-day expiry, HttpOnly, SameSite=Strict. CSRF: double-sub
 
 ## Email (Contact Form)
 
-The about page shows the contact form when `BLOG_AUTHOR_EMAIL` is set and every variable below is set and valid; otherwise it shows a mailto link to `BLOG_AUTHOR_EMAIL`. A partial or invalid setup never stops the server: it logs a warning naming the setting and disables the form.
+With `BLOG_AUTHOR_EMAIL` set, the about page shows the contact form when the settings below form a valid config, and a mailto link to `BLOG_AUTHOR_EMAIL` otherwise. Email config never stops the server: once `EMAIL_HOST`, `EMAIL_USERNAME` or `EMAIL_PASSWORD` is set, an incomplete or invalid config logs a warning at startup naming the field.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `EMAIL_HOST` | *(empty)* | SMTP server (e.g., `smtp.gmail.com`). |
-| `EMAIL_PORT` | `587` | SMTP port. 587 recommended. Mail upgrades to STARTTLS whenever the server offers it; 465 (implicit TLS) is not supported. |
+| `EMAIL_PORT` | `587` | SMTP port. 587 recommended. Mail upgrades to STARTTLS whenever the server offers it; 465 (implicit TLS) is not supported and disables the form. |
 | `EMAIL_USERNAME` | *(empty)* | SMTP auth username. |
 | `EMAIL_PASSWORD` | *(empty)* | SMTP auth password. |
 | `EMAIL_FROM` | `noreply@yourdomain.com` | Sender address. |
