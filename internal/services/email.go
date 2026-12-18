@@ -53,7 +53,7 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 		}
 	}
 	envelopeFrom, envelopeTo, err := cfg.Envelope()
-	if err != nil && (cfg.Username != "" || cfg.Password != "") {
+	if err != nil && (cfg.Host != "" || cfg.Username != "" || cfg.Password != "") {
 		logger.Warn("Contact form disabled: invalid email configuration", "error", err)
 	}
 

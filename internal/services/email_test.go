@@ -66,6 +66,36 @@ func TestNewEmailService_WarnsOnImplicitTLSPort(t *testing.T) {
 			if tt.warn {
 				assert.Contains(t, buf.String(), "EMAIL_PORT 465")
 			} else {
+				assert.NotContains(t, buf.String(), "EMAIL_PORT 465")
+			}
+		})
+	}
+}
+
+// EMAIL_HOST, EMAIL_USERNAME and EMAIL_PASSWORD default empty, so any of them
+// set means the operator meant to enable mail. EMAIL_FROM and EMAIL_TO have
+// defaults and say nothing.
+func TestNewEmailService_WarnsOnPartialSetup(t *testing.T) {
+	defaults := config.EmailConfig{Port: 587, From: "noreply@yourdomain.com", To: "me@example.com"}
+	tests := []struct {
+		name   string
+		mutate func(*config.EmailConfig)
+		warn   bool
+	}{
+		{"defaults", func(*config.EmailConfig) {}, false},
+		{"host only", func(c *config.EmailConfig) { c.Host = "smtp.example.com" }, true},
+		{"username only", func(c *config.EmailConfig) { c.Username = "u" }, true},
+		{"password only", func(c *config.EmailConfig) { c.Password = "p" }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			cfg := defaults
+			tt.mutate(&cfg)
+			NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+			if tt.warn {
+				assert.Contains(t, buf.String(), "Contact form disabled: invalid email configuration")
+			} else {
 				assert.Empty(t, buf.String())
 			}
 		})
