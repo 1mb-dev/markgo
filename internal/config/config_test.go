@@ -75,7 +75,7 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, "", cfg.Email.Host)
 	assert.Equal(t, 587, cfg.Email.Port)
 	assert.Equal(t, "noreply@yourdomain.com", cfg.Email.From)
-	assert.Equal(t, "your.email@example.com", cfg.Email.To)
+	assert.Equal(t, "", cfg.Email.To, "unset EMAIL_TO with unset BLOG_AUTHOR_EMAIL stays empty: no placeholder recipient")
 
 	// Test rate limit defaults (development environment)
 	assert.Equal(t, 3000, cfg.RateLimit.General.Requests) // Development default
@@ -135,6 +135,21 @@ func TestLoad_FontPreloadEmptyDisables(t *testing.T) {
 	cfg, err := Load()
 	require.NoError(t, err)
 	assert.Equal(t, "", cfg.FontPreloadURL, "explicit empty FONT_PRELOAD_URL must disable, not fall back to default")
+}
+
+func TestLoad_EmailToFallsBackToAuthorEmail(t *testing.T) {
+	clearEnvVars()
+	defer clearEnvVars()
+
+	t.Setenv("BLOG_AUTHOR_EMAIL", "author@example.com")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, "author@example.com", cfg.Email.To)
+
+	t.Setenv("EMAIL_TO", "inbox@example.com")
+	cfg, err = Load()
+	require.NoError(t, err)
+	assert.Equal(t, "inbox@example.com", cfg.Email.To, "an explicit EMAIL_TO wins")
 }
 
 func TestLoadWithEnvironmentVariables(t *testing.T) {

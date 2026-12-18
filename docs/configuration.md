@@ -54,7 +54,7 @@ Everything else has sensible defaults for development.
 | `BLOG_TAGLINE` | *(empty)* | Short tagline under the title. Falls back to `BLOG_DESCRIPTION`. |
 | `BLOG_DESCRIPTION` | `Your blog description goes here` | Used in feeds, footer, and SEO. |
 | `BLOG_AUTHOR` | `Your Name` | Author name for articles and feeds. |
-| `BLOG_AUTHOR_EMAIL` | `your.email@example.com` | Author email for feeds. |
+| `BLOG_AUTHOR_EMAIL` | *(empty)* | Author email for feeds; also the default `EMAIL_TO`. |
 | `BLOG_LANGUAGE` | `en` | ISO 639-1 code (e.g., `en`, `en-US`, `fr`). |
 | `BLOG_THEME` | `default` | Color theme name. |
 | `BLOG_STYLE` | `minimal` | CSS style theme: `minimal`, `editorial`, or `bold`. |
@@ -201,7 +201,7 @@ Leave `EMAIL_HOST` empty to disable the contact form. When email is not configur
 | `EMAIL_USERNAME` | *(empty)* | SMTP auth username. |
 | `EMAIL_PASSWORD` | *(empty)* | SMTP auth password. |
 | `EMAIL_FROM` | `noreply@yourdomain.com` | Sender address. |
-| `EMAIL_TO` | `your.email@example.com` | Recipient for contact submissions. |
+| `EMAIL_TO` | `BLOG_AUTHOR_EMAIL` | Recipient for contact submissions. |
 
 ## Rate Limiting
 

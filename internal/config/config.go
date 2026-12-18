@@ -310,7 +310,7 @@ func Load() (*Config, error) {
 			Username: getEnv("EMAIL_USERNAME", ""),
 			Password: getEnv("EMAIL_PASSWORD", ""),
 			From:     getEnv("EMAIL_FROM", "noreply@yourdomain.com"),
-			To:       getEnv("EMAIL_TO", "your.email@example.com"),
+			To:       getEnv("EMAIL_TO", ""),
 		},
 
 		RateLimit: RateLimitConfig{
@@ -417,6 +417,9 @@ func Load() (*Config, error) {
 		},
 
 		OrphanSweepDisabled: getEnvBool("ORPHAN_SWEEP_DISABLED", false),
+	}
+	if cfg.Email.To == "" {
+		cfg.Email.To = cfg.Blog.AuthorEmail
 	}
 
 	// Validate the configuration
