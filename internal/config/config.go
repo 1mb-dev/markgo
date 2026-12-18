@@ -776,6 +776,11 @@ func (e *EmailConfig) Envelope() (from, to string, err error) {
 		return "", "", apperrors.NewConfigError("port", e.Port,
 			"Email port must be between 1 and 65535", apperrors.ErrConfigValidation)
 	}
+	// net/smtp waits for the greeting a 465 server sends only after TLS.
+	if e.Port == 465 {
+		return "", "", apperrors.NewConfigError("port", e.Port,
+			"Email port 465 (implicit TLS) is not supported; use 587 (STARTTLS)", apperrors.ErrConfigValidation)
+	}
 	if e.Username == "" {
 		return "", "", apperrors.NewConfigError("username", e.Username,
 			"Email username cannot be empty when email is configured", apperrors.ErrMissingConfig)

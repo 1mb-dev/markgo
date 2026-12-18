@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,29 +47,33 @@ func TestNewEmailService(t *testing.T) {
 	}
 }
 
-func TestNewEmailService_WarnsOnImplicitTLSPort(t *testing.T) {
+// A 465 server expects TLS before the greeting while net/smtp waits for the
+// 220, so every send stalls to smtpTimeout: 465 must hide the form, not only warn.
+func TestNewEmailService_ImplicitTLSPortDisablesContact(t *testing.T) {
 	creds := config.EmailConfig{Host: "smtp.example.com", Username: "u", Password: "p", From: "a@example.com", To: "b@example.com"}
 	tests := []struct {
-		name string
-		port int
-		cfg  config.EmailConfig
-		warn bool
+		port    int
+		enabled bool
 	}{
-		{"465 with credentials", 465, creds, true},
-		{"587 with credentials", 587, creds, false},
-		{"465 without credentials", 465, config.EmailConfig{Host: "smtp.example.com"}, false},
+		{465, false},
+		{587, true},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(strconv.Itoa(tt.port), func(t *testing.T) {
 			var buf bytes.Buffer
-			cfg := tt.cfg
+			cfg := creds
 			cfg.Port = tt.port
-			NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
-			if tt.warn {
-				assert.Contains(t, buf.String(), "EMAIL_PORT 465")
-			} else {
-				assert.NotContains(t, buf.String(), "EMAIL_PORT 465")
+			svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+
+			assert.Equal(t, tt.enabled, cfg.Enabled())
+			assert.Equal(t, tt.enabled, svc.enabled)
+			if tt.enabled {
+				assert.Empty(t, buf.String())
+				return
 			}
+			assert.Equal(t, 1, strings.Count(buf.String(), "level=WARN"), buf.String())
+			assert.Contains(t, buf.String(), "Contact form disabled: invalid email configuration")
+			assert.Contains(t, buf.String(), "Email port 465 (implicit TLS) is not supported; use 587 (STARTTLS)")
 		})
 	}
 }
