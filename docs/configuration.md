@@ -197,12 +197,11 @@ Leave `EMAIL_HOST` empty to disable the contact form. When email is not configur
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `EMAIL_HOST` | *(empty)* | SMTP server (e.g., `smtp.gmail.com`). |
-| `EMAIL_PORT` | `587` | SMTP port. 587 (STARTTLS) recommended. |
+| `EMAIL_PORT` | `587` | SMTP port. 587 recommended. Mail upgrades to STARTTLS whenever the server offers it; 465 (implicit TLS) is not supported. |
 | `EMAIL_USERNAME` | *(empty)* | SMTP auth username. |
 | `EMAIL_PASSWORD` | *(empty)* | SMTP auth password. |
 | `EMAIL_FROM` | `noreply@yourdomain.com` | Sender address. |
 | `EMAIL_TO` | `your.email@example.com` | Recipient for contact submissions. |
-| `EMAIL_USE_SSL` | `true` | Enable SSL/TLS encryption. |
 
 ## Rate Limiting
 

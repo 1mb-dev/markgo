@@ -341,7 +341,6 @@ EMAIL_USERNAME=
 EMAIL_PASSWORD=
 EMAIL_FROM=noreply@%s
 EMAIL_TO=%s
-EMAIL_USE_SSL=true
 
 # Admin Interface (Optional)
 # Set credentials to enable compose form and admin panel

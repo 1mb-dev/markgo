@@ -25,7 +25,7 @@ func TestNewEmailService(t *testing.T) {
 		config  config.EmailConfig
 		hasAuth bool
 	}{
-		{"with credentials", config.EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "u", Password: "p", From: "a@b.com", To: "c@d.com", UseSSL: true}, true},
+		{"with credentials", config.EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "u", Password: "p", From: "a@b.com", To: "c@d.com"}, true},
 		{"without credentials", config.EmailConfig{Host: "smtp.gmail.com", Port: 587, From: "a@b.com", To: "c@d.com"}, false},
 		{"empty config", config.EmailConfig{}, false},
 	}

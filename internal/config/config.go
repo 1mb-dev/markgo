@@ -123,7 +123,6 @@ type EmailConfig struct {
 	Password string `json:"password"`
 	From     string `json:"from"`
 	To       string `json:"to"`
-	UseSSL   bool   `json:"use_ssl"`
 }
 
 // RateLimitConfig holds rate limiting configuration options.
@@ -312,7 +311,6 @@ func Load() (*Config, error) {
 			Password: getEnv("EMAIL_PASSWORD", ""),
 			From:     getEnv("EMAIL_FROM", "noreply@yourdomain.com"),
 			To:       getEnv("EMAIL_TO", "your.email@example.com"),
-			UseSSL:   getEnvBool("EMAIL_USE_SSL", true),
 		},
 
 		RateLimit: RateLimitConfig{

@@ -76,7 +76,6 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, 587, cfg.Email.Port)
 	assert.Equal(t, "noreply@yourdomain.com", cfg.Email.From)
 	assert.Equal(t, "your.email@example.com", cfg.Email.To)
-	assert.True(t, cfg.Email.UseSSL)
 
 	// Test rate limit defaults (development environment)
 	assert.Equal(t, 3000, cfg.RateLimit.General.Requests) // Development default
@@ -173,7 +172,6 @@ func TestLoadWithEnvironmentVariables(t *testing.T) {
 	_ = os.Setenv("EMAIL_PASSWORD", "password")
 	_ = os.Setenv("EMAIL_FROM", "noreply@example.com")
 	_ = os.Setenv("EMAIL_TO", "admin@example.com")
-	_ = os.Setenv("EMAIL_USE_SSL", "false")
 
 	_ = os.Setenv("RATE_LIMIT_GENERAL_REQUESTS", "200")
 	_ = os.Setenv("RATE_LIMIT_GENERAL_WINDOW", "30m")
@@ -237,7 +235,6 @@ func TestLoadWithEnvironmentVariables(t *testing.T) {
 	assert.Equal(t, "password", cfg.Email.Password)
 	assert.Equal(t, "noreply@example.com", cfg.Email.From)
 	assert.Equal(t, "admin@example.com", cfg.Email.To)
-	assert.False(t, cfg.Email.UseSSL)
 
 	// Test rate limit config
 	assert.Equal(t, 200, cfg.RateLimit.General.Requests)
@@ -386,7 +383,7 @@ func clearEnvVars() {
 		"AMA_PAGE_HEADING", "AMA_PAGE_INTRO", "AMA_FORM_PLACEHOLDER", "AMA_SUBMIT_LABEL", "AMA_THANKYOU_COPY",
 		"ABOUT_REACH_HEADING", "ABOUT_EMAIL_HEADING", "ABOUT_EMAIL_INTRO",
 		"CACHE_TTL", "CACHE_MAX_SIZE", "CACHE_CLEANUP_INTERVAL",
-		"EMAIL_HOST", "EMAIL_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD", "EMAIL_FROM", "EMAIL_TO", "EMAIL_USE_SSL",
+		"EMAIL_HOST", "EMAIL_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD", "EMAIL_FROM", "EMAIL_TO",
 		"RATE_LIMIT_GENERAL_REQUESTS", "RATE_LIMIT_GENERAL_WINDOW", "RATE_LIMIT_CONTACT_REQUESTS", "RATE_LIMIT_CONTACT_WINDOW", "RATE_LIMIT_UPLOAD_REQUESTS", "RATE_LIMIT_UPLOAD_WINDOW",
 		"RATE_LIMIT_LOGIN_REQUESTS", "RATE_LIMIT_LOGIN_WINDOW", "TRUSTED_PROXIES",
 		"CORS_ALLOWED_ORIGINS",
