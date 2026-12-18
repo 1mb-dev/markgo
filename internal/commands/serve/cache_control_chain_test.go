@@ -93,3 +93,59 @@ func TestCacheControl_RateLimitedResponseIsNotPublic(t *testing.T) {
 		t.Errorf("429 Cache-Control=%q, want not public", w.Header().Get("Cache-Control"))
 	}
 }
+
+// A response that sets a cookie is never for a shared cache: no-cache alone lets
+// one store it and replay the cookie to every visitor after a 304.
+func TestCacheControl_SetCookieIsPrivate(t *testing.T) {
+	router := newAdminRouter(t)
+
+	var paths []string
+	for _, r := range router.Routes() {
+		if r.Method == http.MethodGet && !strings.ContainsAny(r.Path, ":*") {
+			paths = append(paths, r.Path)
+		}
+	}
+	cookied := 0
+	check := func(label string, h http.Header) {
+		if len(h.Values("Set-Cookie")) == 0 {
+			return
+		}
+		cookied++
+		if cc := h.Get("Cache-Control"); !strings.Contains(cc, "private") && !strings.Contains(cc, "no-store") {
+			t.Errorf("%s sets a cookie with Cache-Control=%q, want private or no-store", label, cc)
+		}
+	}
+	for _, p := range paths {
+		check("GET "+p, serve(router, http.MethodGet, p, nil).Header())
+	}
+
+	first := serve(router, http.MethodGet, "/", nil)
+	cookie, ok := csrfCookie(first.Header())
+	if !ok {
+		t.Fatal("GET / set no _csrf cookie; the admin router should render one")
+	}
+	again := serve(router, http.MethodGet, "/", map[string]string{
+		"Cookie":        "_csrf=" + cookie,
+		"If-None-Match": first.Header().Get("ETag"),
+	})
+	if again.Code != http.StatusNotModified {
+		t.Fatalf("revalidation status=%d want 304", again.Code)
+	}
+	check("304 /", again.Header())
+	if cookied == 0 {
+		t.Fatal("no response set a cookie; the check proved nothing")
+	}
+}
+
+// Without admin no page sets a cookie, so pages stay plain no-cache: private
+// would only stop shared caches from revalidating public HTML.
+func TestCacheControl_CookielessPageIsNotPrivate(t *testing.T) {
+	router := newChainRouter(t)
+	w := serve(router, http.MethodGet, "/", nil)
+	if sc := w.Header().Values("Set-Cookie"); len(sc) > 0 {
+		t.Fatalf("GET / without admin sets cookies %q", sc)
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("GET / Cache-Control=%q, want no-cache", cc)
+	}
+}
