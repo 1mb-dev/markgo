@@ -123,7 +123,30 @@ func TestSendContactMessage_IPv6LiteralHost(t *testing.T) {
 	})
 }
 
+// net/smtp writes MAIL FROM and RCPT TO arguments between angle brackets as
+// given, so a display-name address must reach the envelope bare.
+func TestSendContactMessage_DisplayNameEnvelope(t *testing.T) {
+	got := make(chan string, 1)
+	port := fakeSMTP(t, "127.0.0.1:0", authServer(got, true))
+	svc := newTestEmailService(&config.EmailConfig{
+		Host: "127.0.0.1", Port: port, Username: "u", Password: "p",
+		From: "Blog <blog@example.com>", To: "Jane <owner@example.com>",
+	})
+
+	require.NoError(t, sendWithin(t, svc, 3*time.Second))
+	select {
+	case msg := <-got:
+		assert.Contains(t, msg, "MAIL FROM:<blog@example.com>\r\n")
+		assert.Contains(t, msg, "RCPT TO:<owner@example.com>\r\n")
+		assert.Contains(t, msg, "From: Blog <blog@example.com>\r\n")
+		assert.Contains(t, msg, "To: Jane <owner@example.com>\r\n")
+	case <-time.After(time.Second):
+		t.Fatal("server never received the message")
+	}
+}
+
 // authServer speaks just enough SMTP with AUTH PLAIN; answerQuit false stalls on QUIT.
+// got receives the MAIL and RCPT lines followed by the message.
 func authServer(got chan<- string, answerQuit bool) func(net.Conn) {
 	return func(c net.Conn) {
 		r := bufio.NewReader(c)
@@ -153,6 +176,7 @@ func authServer(got chan<- string, answerQuit bool) func(net.Conn) {
 			case "AUTH":
 				reply("235 ok")
 			case "MAIL", "RCPT":
+				data.WriteString(line)
 				reply("250 ok")
 			case "DATA":
 				inData = true

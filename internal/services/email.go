@@ -29,6 +29,9 @@ type EmailService struct {
 	auth      smtp.Auth
 	enabled   bool
 
+	envelopeFrom string
+	envelopeTo   string
+
 	smtpTimeout time.Duration
 }
 
@@ -49,7 +52,7 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 				"host", cfg.Host)
 		}
 	}
-	err := cfg.Validate()
+	envelopeFrom, envelopeTo, err := cfg.Envelope()
 	if err != nil && (cfg.Username != "" || cfg.Password != "") {
 		logger.Warn("Contact form disabled: invalid email configuration", "error", err)
 	}
@@ -60,6 +63,9 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 		logger:    logger,
 		auth:      auth,
 		enabled:   err == nil,
+
+		envelopeFrom: envelopeFrom,
+		envelopeTo:   envelopeTo,
 
 		smtpTimeout: smtpTimeout,
 	}
@@ -78,7 +84,7 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		return apperrors.NewHTTPError(500, "Failed to generate email template", err)
 	}
 
-	if err := e.sendEmail(e.config.To, subject, body); err != nil {
+	if err := e.sendEmail(subject, body); err != nil {
 		return err
 	}
 
@@ -90,12 +96,12 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 	return nil
 }
 
-func (e *EmailService) sendEmail(to, subject, body string) error {
+func (e *EmailService) sendEmail(subject, body string) error {
 	// Build message — rejects header injection before anything is sent.
-	msg, err := e.buildEmailMessage(e.config.From, to, subject, body)
+	msg, err := e.buildEmailMessage(e.config.From, e.config.To, subject, body)
 	if err != nil {
 		e.logger.Warn("Rejected outbound email with unsafe header value (possible injection)",
-			"to", to,
+			"to", e.config.To,
 			"error", err)
 		return err
 	}
@@ -106,11 +112,11 @@ func (e *EmailService) sendEmail(to, subject, body string) error {
 	e.logger.Debug("Sending email",
 		"host", e.config.Host,
 		"port", e.config.Port,
-		"to", to,
+		"to", e.config.To,
 		"subject", subject)
 
 	// Send email
-	err = sendMail(addr, e.config.Host, e.smtpTimeout, e.auth, e.config.From, to, []byte(msg))
+	err = sendMail(addr, e.config.Host, e.smtpTimeout, e.auth, e.envelopeFrom, e.envelopeTo, []byte(msg))
 	if err != nil {
 		e.logger.Error("Failed to send email",
 			"error", err,

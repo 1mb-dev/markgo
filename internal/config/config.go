@@ -761,37 +761,45 @@ func (e *EmailConfig) Enabled() bool {
 // Validate reports the first missing or malformed email setting. An invalid
 // config disables the contact form; it never refuses boot.
 func (e *EmailConfig) Validate() error {
+	_, _, err := e.Envelope()
+	return err
+}
+
+// Envelope returns the bare From and To addresses for MAIL FROM and RCPT TO, or
+// the first missing or malformed setting. From and To may carry a display name
+// (`Jane <jane@example.com>`), which belongs in the headers only.
+func (e *EmailConfig) Envelope() (from, to string, err error) {
 	if e.Host == "" {
-		return apperrors.NewConfigError("host", e.Host, "Email host cannot be empty", apperrors.ErrMissingConfig)
+		return "", "", apperrors.NewConfigError("host", e.Host, "Email host cannot be empty", apperrors.ErrMissingConfig)
 	}
 	if e.Port <= 0 || e.Port > 65535 {
-		return apperrors.NewConfigError("port", e.Port,
+		return "", "", apperrors.NewConfigError("port", e.Port,
 			"Email port must be between 1 and 65535", apperrors.ErrConfigValidation)
 	}
 	if e.Username == "" {
-		return apperrors.NewConfigError("username", e.Username,
+		return "", "", apperrors.NewConfigError("username", e.Username,
 			"Email username cannot be empty when email is configured", apperrors.ErrMissingConfig)
 	}
 	if e.Password == "" {
-		return apperrors.NewConfigError("password", "***",
+		return "", "", apperrors.NewConfigError("password", "***",
 			"Email password cannot be empty when email is configured", apperrors.ErrMissingConfig)
 	}
 	if e.From == "" {
-		return apperrors.NewConfigError("from", e.From, "Email 'from' address cannot be empty", apperrors.ErrMissingConfig)
+		return "", "", apperrors.NewConfigError("from", e.From, "Email 'from' address cannot be empty", apperrors.ErrMissingConfig)
 	}
 	if e.To == "" {
-		return apperrors.NewConfigError("to", e.To, "Email 'to' address cannot be empty", apperrors.ErrMissingConfig)
+		return "", "", apperrors.NewConfigError("to", e.To, "Email 'to' address cannot be empty", apperrors.ErrMissingConfig)
 	}
 
-	// Validate email addresses format
-	if _, err := mail.ParseAddress(e.From); err != nil {
-		return apperrors.NewConfigError("from", e.From, "Invalid 'from' email address format", apperrors.ErrConfigValidation)
+	f, err := mail.ParseAddress(e.From)
+	if err != nil {
+		return "", "", apperrors.NewConfigError("from", e.From, "Invalid 'from' email address format", apperrors.ErrConfigValidation)
 	}
-	if _, err := mail.ParseAddress(e.To); err != nil {
-		return apperrors.NewConfigError("to", e.To, "Invalid 'to' email address format", apperrors.ErrConfigValidation)
+	t, err := mail.ParseAddress(e.To)
+	if err != nil {
+		return "", "", apperrors.NewConfigError("to", e.To, "Invalid 'to' email address format", apperrors.ErrConfigValidation)
 	}
-
-	return nil
+	return f.Address, t.Address, nil
 }
 
 // Validate rate limit configuration
