@@ -790,3 +790,25 @@ func TestFieldLengthLimits(t *testing.T) {
 	_, err := svc.CreatePost(&Input{Title: atLimit, Description: atLimit, Content: "body"})
 	require.NoError(t, err)
 }
+
+// A stored value over the limit (a hand-written article) still round-trips:
+// publishing a draft or answering an AMA passes stored fields back unchanged.
+// Only a changed value is held to the limit.
+func TestUpdateArticle_StoredOverLongValueRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("d", 600)
+	body := "---\ntitle: Hand written\ndescription: " + long + "\ndraft: true\n---\n\nBody.\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "2026-01-01-hand-written.md"), []byte(body), 0o600))
+	svc := NewService(dir, "Author")
+
+	input, err := svc.LoadArticle("hand-written")
+	require.NoError(t, err)
+	require.Equal(t, long, input.Description)
+	input.Draft = false
+	_, err = svc.UpdateArticle("hand-written", input)
+	require.NoError(t, err, "publishing must not reject the stored description")
+
+	input.Description = long + "x"
+	_, err = svc.UpdateArticle("hand-written", input)
+	require.ErrorIs(t, err, apperrors.ErrValidation, "a changed over-long description is new input")
+}

@@ -93,6 +93,20 @@ func checkLengths(input *Input) error {
 	return nil
 }
 
+// checkChangedLengths holds only new input to the limits: publishing a draft or
+// answering an AMA passes stored fields back, and a hand-written value over a
+// limit must round-trip.
+func checkChangedLengths(input *Input, stored map[string]any) error {
+	changed := *input
+	if changed.Title == stringFieldOr(stored, "title", "") {
+		changed.Title = ""
+	}
+	if changed.Description == stringFieldOr(stored, "description", "") {
+		changed.Description = ""
+	}
+	return checkLengths(&changed)
+}
+
 // CreatePost creates a new markdown post file from compose input.
 // Returns the generated slug.
 //
@@ -286,9 +300,6 @@ func (s *Service) LoadArticle(slug string) (*Input, error) {
 // Returns the previous frontmatter banner value (empty when unset) so
 // callers can clean up orphan uploads on swap or remove.
 func (s *Service) UpdateArticle(slug string, input *Input) (prevBanner string, err error) {
-	if lengthErr := checkLengths(input); lengthErr != nil {
-		return "", lengthErr
-	}
 	filePath, existingContent, err := s.findFileBySlug(slug)
 	if err != nil {
 		return "", err
@@ -302,6 +313,10 @@ func (s *Service) UpdateArticle(slug string, input *Input) (prevBanner string, e
 	var fm map[string]any
 	if unmarshalErr := yaml.Unmarshal([]byte(parts[1]), &fm); unmarshalErr != nil {
 		return "", fmt.Errorf("failed to parse frontmatter: %w", unmarshalErr)
+	}
+
+	if lengthErr := checkChangedLengths(input, fm); lengthErr != nil {
+		return "", lengthErr
 	}
 
 	prevBanner = stringFieldOr(fm, "banner", "")
