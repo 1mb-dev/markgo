@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/1mb-dev/markgo/internal/config"
+	apperrors "github.com/1mb-dev/markgo/internal/errors"
 	"github.com/1mb-dev/markgo/internal/models"
 )
 
@@ -45,7 +46,7 @@ func TestNewEmailService(t *testing.T) {
 }
 
 func TestNewEmailService_WarnsOnImplicitTLSPort(t *testing.T) {
-	creds := config.EmailConfig{Host: "smtp.example.com", Username: "u", Password: "p"}
+	creds := config.EmailConfig{Host: "smtp.example.com", Username: "u", Password: "p", From: "a@example.com", To: "b@example.com"}
 	tests := []struct {
 		name string
 		port int
@@ -71,6 +72,16 @@ func TestNewEmailService_WarnsOnImplicitTLSPort(t *testing.T) {
 	}
 }
 
+func TestNewEmailService_InvalidConfigDisablesContact(t *testing.T) {
+	var buf bytes.Buffer
+	cfg := config.EmailConfig{Host: "127.0.0.1", Port: 1, Username: "u", Password: "p", From: "not-an-email", To: "b@example.com"}
+	svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+
+	assert.Contains(t, buf.String(), "Contact form disabled")
+	err := svc.SendContactMessage(&models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"})
+	assert.ErrorIs(t, err, apperrors.ErrEmailNotConfigured)
+}
+
 func TestEmailService_SendContactMessage_NoCredentials(t *testing.T) {
 	configs := []config.EmailConfig{
 		{Host: "smtp.example.com", Port: 587, From: "a@b.com", To: "c@d.com"},
@@ -82,7 +93,7 @@ func TestEmailService_SendContactMessage_NoCredentials(t *testing.T) {
 		service := newTestEmailService(&cfg)
 		err := service.SendContactMessage(msg)
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "email credentials not configured")
+		assert.Contains(t, err.Error(), "email not configured")
 	}
 }
 

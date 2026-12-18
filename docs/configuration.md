@@ -192,7 +192,7 @@ Session: cookie-based, 7-day expiry, HttpOnly, SameSite=Strict. CSRF: double-sub
 
 ## Email (Contact Form)
 
-Leave `EMAIL_HOST` empty to disable the contact form. When email is not configured, the about page shows a mailto link instead.
+The about page shows the contact form when `BLOG_AUTHOR_EMAIL` is set and every variable below is set and valid; otherwise it shows a mailto link to `BLOG_AUTHOR_EMAIL`. A partial or invalid setup never stops the server: it logs a warning naming the setting and disables the form.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

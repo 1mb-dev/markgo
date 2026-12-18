@@ -129,6 +129,10 @@ func TestConfigValidationTableDriven(t *testing.T) {
 		{"blog language empty", func(c *Config) { c.Blog.Language = "" }, "blog"},
 		{"blog language invalid format", func(c *Config) { c.Blog.Language = "invalid" }, "blog"},
 		{"blog author email invalid", func(c *Config) { c.Blog.AuthorEmail = "not-an-email" }, "blog"},
+		// Invalid email config disables the contact form at NewEmailService; it never refuses boot.
+		{"email config invalid accepted", func(c *Config) {
+			c.Email = EmailConfig{Host: "smtp.example.com", Port: 587, Username: "u", Password: "p", From: "not-an-email", To: "to@example.com"}
+		}, ""},
 		// v3.10.3 #64: custom theme names must pass validation (previously the
 		// allowlist rejected anything except "minimal", contradicting the
 		// STATIC_PATH overlay feature which exists for custom themes).

@@ -27,6 +27,7 @@ type EmailService struct {
 	blogTitle string
 	logger    *slog.Logger
 	auth      smtp.Auth
+	enabled   bool
 
 	smtpTimeout time.Duration
 }
@@ -48,12 +49,17 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 				"host", cfg.Host)
 		}
 	}
+	err := cfg.Validate()
+	if err != nil && (cfg.Username != "" || cfg.Password != "") {
+		logger.Warn("Contact form disabled: invalid email configuration", "error", err)
+	}
 
 	return &EmailService{
 		config:    *cfg,
 		blogTitle: blogTitle,
 		logger:    logger,
 		auth:      auth,
+		enabled:   err == nil,
 
 		smtpTimeout: smtpTimeout,
 	}
@@ -61,8 +67,8 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 
 // SendContactMessage sends a contact form message via email
 func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
-	if e.config.Username == "" || e.config.Password == "" {
-		e.logger.Warn("Email credentials not configured, skipping email send")
+	if !e.enabled {
+		e.logger.Warn("Email not configured, skipping email send")
 		return apperrors.ErrEmailNotConfigured
 	}
 

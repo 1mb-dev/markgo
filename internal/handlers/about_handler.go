@@ -92,7 +92,7 @@ func (h *AboutHandler) ShowAbout(c *gin.Context) {
 
 	// Contact section
 	hasEmail := cfg.Blog.AuthorEmail != ""
-	hasContactForm := cfg.Email.Username != "" && cfg.Email.Host != ""
+	hasContactForm := cfg.Email.Enabled()
 	data["has_contact"] = hasEmail
 	data["has_contact_form"] = hasContactForm
 

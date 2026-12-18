@@ -11,7 +11,7 @@ import (
 var (
 	ErrArticleNotFound    = errors.New("article not found")
 	ErrInvalidFrontMatter = errors.New("invalid front matter")
-	ErrEmailNotConfigured = errors.New("email credentials not configured")
+	ErrEmailNotConfigured = errors.New("email not configured")
 	ErrTemplateNotFound   = errors.New("template not found")
 	ErrTemplateParseError = errors.New("template parse error")
 	ErrCLIValidation      = errors.New("CLI validation failed")

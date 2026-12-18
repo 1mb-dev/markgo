@@ -642,13 +642,6 @@ func (c *Config) Validate() error {
 		return apperrors.NewConfigError("cache", c.Cache, "Invalid cache configuration", err)
 	}
 
-	// Validate email configuration (only if configured)
-	if c.Email.Username != "" || c.Email.Password != "" {
-		if err := c.Email.Validate(); err != nil {
-			return apperrors.NewConfigError("email", c.Email, "Invalid email configuration", err)
-		}
-	}
-
 	// Validate rate limit configuration
 	if err := c.RateLimit.Validate(); err != nil {
 		return apperrors.NewConfigError("rate_limit", c.RateLimit, "Invalid rate limit configuration", err)
@@ -760,7 +753,13 @@ func (c *CacheConfig) Validate() error {
 	return nil
 }
 
-// Validate email configuration
+// Enabled reports whether contact mail can be sent.
+func (e *EmailConfig) Enabled() bool {
+	return e.Validate() == nil
+}
+
+// Validate reports the first missing or malformed email setting. An invalid
+// config disables the contact form; it never refuses boot.
 func (e *EmailConfig) Validate() error {
 	if e.Host == "" {
 		return apperrors.NewConfigError("host", e.Host, "Email host cannot be empty", apperrors.ErrMissingConfig)
