@@ -64,6 +64,23 @@ func Generate(title string) string {
 	return strings.Trim(s, "-")
 }
 
+// FromTitle derives a new post's slug: Generate, cut to MaxLength at the last
+// hyphen that fits, or at MaxLength inside one long word. It equals Generate
+// up to MaxLength. Compose uses it (its post form has no slug field) and
+// writes the result to frontmatter `slug:`; a stored article without one keeps
+// its uncut Generate slug, so no served URL moves.
+func FromTitle(title string) string {
+	s := Generate(title)
+	if len(s) <= MaxLength {
+		return s
+	}
+	cut := s[:MaxLength+1]
+	if i := strings.LastIndexByte(cut, '-'); i > 0 {
+		return cut[:i]
+	}
+	return s[:MaxLength]
+}
+
 // ContainPath joins basePath and slug, resolves to an absolute path, and
 // verifies the result is strictly contained within basePath. Returns the
 // cleaned absolute joined path on success.

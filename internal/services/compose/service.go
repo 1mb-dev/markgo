@@ -140,7 +140,7 @@ func (s *Service) CreatePost(input *Input) (string, error) {
 		// Title field). Prefix reflects content type so `ls articles/`
 		// reveals intent at a glance.
 		if input.Title != "" {
-			slug = slugutil.Generate(input.Title)
+			slug = slugutil.FromTitle(input.Title)
 		}
 		if slug == "" {
 			slug = fmt.Sprintf("%s-%d", slugPrefixFor(input.Type), now.UnixMilli())

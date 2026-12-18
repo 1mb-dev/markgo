@@ -854,3 +854,21 @@ func TestUpdateArticle_BrowserStrippedBlockScalarRoundTrips(t *testing.T) {
 		})
 	}
 }
+
+// A title near MaxTitleLength must create a post: its derived slug names the
+// file, and a filename over the filesystem's 255 bytes fails the write.
+func TestCreatePost_LongTitleSlugFitsFilename(t *testing.T) {
+	dir := t.TempDir()
+	svc := NewService(dir, "Author")
+	title := strings.TrimSpace(strings.Repeat("walking through autumn leaves ", 17)[:MaxTitleLength])
+
+	slug, err := svc.CreatePost(&Input{Title: title, Content: "Body."})
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(slug), 100)
+	assert.True(t, strings.HasPrefix(slug, "walking-through-autumn-leaves-"), slug)
+	assert.False(t, strings.HasSuffix(slug, "-"), slug)
+
+	loaded, err := svc.LoadArticle(slug)
+	require.NoError(t, err)
+	assert.Equal(t, title, loaded.Title)
+}
