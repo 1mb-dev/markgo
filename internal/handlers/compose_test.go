@@ -246,6 +246,20 @@ func TestPreview(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpload(t *testing.T) {
+	t.Run("ico upload returns image markdown, as it is served inline", func(t *testing.T) {
+		handler, _ := createTestComposeHandler(t, nil)
+		req := createMultipartRequest(t, "file", "site-icon.ico", []byte{0, 0, 1, 0}, nil)
+		w := httptest.NewRecorder()
+		router := gin.New()
+		router.POST("/compose/upload/:slug", handler.Upload)
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.True(t, strings.HasPrefix(resp["markdown"], "![site-icon]"), resp["markdown"])
+	})
+
 	t.Run("valid JPEG upload returns image markdown", func(t *testing.T) {
 		handler, tmpDir := createTestComposeHandler(t, nil)
 

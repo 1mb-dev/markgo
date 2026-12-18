@@ -489,11 +489,9 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 		uploadsGroup := router.Group("/uploads")
 		uploadsGroup.Use(middleware.PublicMaxAge(publicMaxAge), func(c *gin.Context) {
 			c.Header("X-Content-Type-Options", "nosniff")
-			ext := strings.ToLower(filepath.Ext(c.Request.URL.Path))
-			switch ext {
-			case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".ico":
+			if handlers.IsInlineUpload(filepath.Ext(c.Request.URL.Path)) {
 				c.Header("Content-Disposition", "inline")
-			default:
+			} else {
 				c.Header("Content-Disposition", "attachment")
 			}
 			c.Next()
