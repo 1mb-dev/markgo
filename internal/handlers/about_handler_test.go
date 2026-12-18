@@ -130,7 +130,7 @@ func TestAboutHandler_TemplateData(t *testing.T) {
 			wantEmailIntro:   "I read everything.",
 		},
 		{
-			name: "partial SMTP config — form hidden, mailto shown",
+			name: "partial SMTP config: form hidden, mailto shown",
 			mutate: func(c *config.Config) {
 				c.Email.Host = "smtp.example.com"
 				c.Email.Username = "user"
