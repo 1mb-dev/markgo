@@ -22,8 +22,11 @@ import (
 var (
 	// blockedExtensions are refused at upload: types a browser or server could
 	// execute. Anything else is accepted on purpose (an operator may share code,
-	// data or config), and is safe to serve only because /uploads serves every
-	// non-image as an attachment with nosniff (IsInlineUpload).
+	// data or config), and is safe to serve only from /uploads, which serves
+	// every non-image as an attachment with nosniff (IsInlineUpload). Under
+	// STATIC_PATH the same file would be served inline, typed by content when
+	// its extension has no MIME type, so no extension list can make that safe:
+	// startup refuses a STATIC_PATH that holds UPLOAD_PATH (checkOverlayScope).
 	blockedExtensions = map[string]bool{
 		".exe": true, ".bat": true, ".cmd": true, ".sh": true,
 		".com": true, ".msi": true, ".dll": true, ".so": true,

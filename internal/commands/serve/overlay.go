@@ -15,14 +15,19 @@ package serve
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/1mb-dev/markgo/internal/config"
 )
 
 type overlayFS struct {
@@ -48,6 +53,52 @@ func (d noDotfiles) Open(name string) (http.File, error) {
 		}
 	}
 	return d.FileSystem.Open(name)
+}
+
+// checkOverlayScope refuses a STATIC_PATH that holds ARTICLES_PATH or
+// UPLOAD_PATH: /static would serve drafts raw and uploads inline, typed by
+// content. Directories compare by identity (os.SameFile) after symlinks
+// resolve, so case-insensitive and symlinked paths match; a path not created
+// yet (UPLOAD_PATH is made at startup) is checked through its nearest
+// existing parent. A symlink inside STATIC_PATH pointing out is not detected.
+func checkOverlayScope(cfg *config.Config) error {
+	if !dirExists(cfg.StaticPath) {
+		return nil
+	}
+	static, err := os.Stat(cfg.StaticPath)
+	if err != nil {
+		return nil
+	}
+	for _, p := range []struct{ key, path string }{
+		{"ARTICLES_PATH", cfg.ArticlesPath},
+		{"UPLOAD_PATH", cfg.Upload.Path},
+	} {
+		if p.path != "" && dirWithin(p.path, static) {
+			return fmt.Errorf("STATIC_PATH %q contains %s %q, which /static would serve to anyone: point STATIC_PATH at a directory holding only the assets you override", cfg.StaticPath, p.key, p.path)
+		}
+	}
+	return nil
+}
+
+// dirWithin reports whether dir is root or lies below it.
+func dirWithin(dir string, root os.FileInfo) bool {
+	cur, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(cur); evalErr == nil {
+		cur = resolved
+	}
+	for {
+		if info, statErr := os.Stat(cur); statErr == nil && os.SameFile(info, root) {
+			return true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
 }
 
 // Open returns the local file if present, otherwise the embedded file.
