@@ -116,7 +116,9 @@ func TestCacheControl_SetCookieIsPrivate(t *testing.T) {
 		}
 	}
 	for _, p := range paths {
-		check("GET "+p, serve(router, http.MethodGet, p, nil).Header())
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			check(method+" "+p, serve(router, method, p, nil).Header())
+		}
 	}
 
 	first := serve(router, http.MethodGet, "/", nil)
