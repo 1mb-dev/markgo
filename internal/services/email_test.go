@@ -284,3 +284,26 @@ func TestEmailService_BuildEmailMessage_EncodesNonASCIIHeaders(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, raw, "From: Blog <blog@example.com>\r\nTo: owner@example.com\r\nSubject: Hi\r\n")
 }
+
+// RFC 5322 caps a header line at 998 octets. A 100-character CJK subject (the
+// contact form's maximum) encodes to more than that on one line, so encoded
+// words fold onto continuation lines.
+func TestEmailService_BuildEmailMessage_FoldsLongEncodedHeaders(t *testing.T) {
+	service := newTestEmailService(&config.EmailConfig{})
+	subject := service.contactSubject(strings.Repeat("漢", 100))
+	raw, err := service.buildEmailMessage("blog@example.com", "owner@example.com", subject, "")
+	require.NoError(t, err)
+
+	head, _, _ := strings.Cut(raw, "\r\n\r\n")
+	for _, line := range strings.Split(head, "\r\n") {
+		if len(line) > 998 {
+			t.Fatalf("header line is %d octets, over 998: %.60s...", len(line), line)
+		}
+	}
+	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	require.NoError(t, err)
+	var dec mime.WordDecoder
+	got, err := dec.DecodeHeader(msg.Header.Get("Subject"))
+	require.NoError(t, err)
+	assert.Equal(t, subject, got)
+}
