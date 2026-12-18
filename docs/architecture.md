@@ -58,7 +58,7 @@ Applied in this order on every request:
 1. **Recovery** — Panic recovery with type-aware logging
 2. **Logger** — Structured request logging (static assets demoted to debug)
 3. **Performance** — X-Response-Time header, slow request warnings (>1s)
-4. **DefaultNoCache** — Default `Cache-Control: no-cache`; routes opt in to shared caching
+4. **DefaultNoCache** — Default `Cache-Control: no-cache`, or `private, no-cache` when the response sets a cookie; routes opt in to shared caching
 5. **CORS** — `Access-Control-Allow-Origin` for exact configured origins, no preflight grant; `Vary: Origin` on every response
 6. **Security** — X-Content-Type-Options, X-Frame-Options, Referrer-Policy
 7. **RateLimit** — Sliding window per IP, excludes static assets
@@ -152,7 +152,7 @@ Mobile-first with design tokens. All colors, spacing, typography, and shadows de
 - **Phone+**: 481px
 - **Tablet+**: 769px
 
-Dark mode via dual-selector pattern: system preference + manual toggle stored in `localStorage`. Five color presets via `data-color-theme` attribute. Three style themes (minimal, editorial, bold) via additional CSS files.
+Dark mode via dual-selector pattern: system preference + manual toggle stored in `localStorage`. Five color presets via `data-color-theme` attribute. Style themes via one more CSS file from `css/themes/` (`minimal` ships), linked after every other stylesheet.
 
 All CSS loaded unconditionally for SPA (scoped by body class). Total: ~3KB gzipped.
 

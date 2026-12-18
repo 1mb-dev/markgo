@@ -38,8 +38,8 @@ type EmailService struct {
 	smtpTimeout time.Duration
 }
 
-// smtpTimeout bounds the whole SMTP conversation, dial included, at the default
-// SERVER_WRITE_TIMEOUT of 15s. smtpBudget shrinks it under a shorter one.
+// smtpTimeout bounds the whole SMTP conversation, dial included: two-thirds of
+// the default SERVER_WRITE_TIMEOUT (15s). smtpBudget shrinks it under a shorter one.
 const smtpTimeout = 10 * time.Second
 
 // smtpBudget keeps the send inside the server's write timeout with a third left

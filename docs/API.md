@@ -68,7 +68,7 @@ Only registered when `ADMIN_USERNAME` and `ADMIN_PASSWORD` are configured.
 
 ## Compose Routes
 
-Require authentication (soft auth: unauthenticated GET shows login popover, unauthenticated POST returns 401). All routes have CSRF and NoCache middleware.
+Require authentication (soft auth: unauthenticated GET shows login popover, unauthenticated POST returns 401). All routes have CSRF and NoCache middleware. Title and description take at most 500 characters (400 otherwise); an edit or publish keeps a longer value already in the file, as long as it does not grow.
 
 | Method | Path | Description |
 |--------|------|-------------|
