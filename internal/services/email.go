@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1mb-dev/markgo/internal/config"
 	apperrors "github.com/1mb-dev/markgo/internal/errors"
@@ -168,9 +171,9 @@ func (e *EmailService) buildEmailMessage(from, to, subject, body string) (string
 	var msg bytes.Buffer
 
 	// Headers
-	fmt.Fprintf(&msg, "From: %s\r\n", from)
-	fmt.Fprintf(&msg, "To: %s\r\n", to)
-	fmt.Fprintf(&msg, "Subject: %s\r\n", subject)
+	fmt.Fprintf(&msg, "From: %s\r\n", encodeAddressHeader(from))
+	fmt.Fprintf(&msg, "To: %s\r\n", encodeAddressHeader(to))
+	fmt.Fprintf(&msg, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", subject))
 	msg.WriteString("MIME-Version: 1.0\r\n")
 	msg.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
 	fmt.Fprintf(&msg, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
@@ -180,6 +183,20 @@ func (e *EmailService) buildEmailMessage(from, to, subject, body string) (string
 	msg.WriteString(body)
 
 	return msg.String(), nil
+}
+
+// encodeAddressHeader RFC 2047-encodes a non-ASCII display name; header bytes
+// must be 7-bit. ASCII values go out exactly as configured.
+func encodeAddressHeader(v string) string {
+	for i := 0; i < len(v); i++ {
+		if v[i] >= utf8.RuneSelf {
+			if addr, err := mail.ParseAddress(v); err == nil {
+				return addr.String()
+			}
+			return v
+		}
+	}
+	return v
 }
 
 func (e *EmailService) generateContactEmailBody(msg *models.ContactMessage) (string, error) {

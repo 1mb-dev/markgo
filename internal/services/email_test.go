@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"mime"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/1mb-dev/markgo/internal/config"
 	apperrors "github.com/1mb-dev/markgo/internal/errors"
@@ -247,4 +250,37 @@ func TestNewEmailService_WarnsWhenWriteTimeoutShortensDeadline(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Header bytes are 7-bit: a non-ASCII display name or subject goes out as an
+// RFC 2047 encoded word, and a mail reader decodes it back to the original.
+func TestEmailService_BuildEmailMessage_EncodesNonASCIIHeaders(t *testing.T) {
+	service := newTestEmailService(&config.EmailConfig{})
+	from, to, subject := "Blög <blog@example.com>", "Zoë <owner@example.com>", "[Café] Contact Form: Grüße"
+	raw, err := service.buildEmailMessage(from, to, subject, "<p>Body</p>")
+	require.NoError(t, err)
+
+	head, _, _ := strings.Cut(raw, "\r\n\r\n")
+	for i := 0; i < len(head); i++ {
+		if head[i] >= 0x80 {
+			t.Fatalf("header block carries 8-bit bytes:\n%s", head)
+		}
+	}
+
+	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	require.NoError(t, err)
+	var dec mime.WordDecoder
+	got, err := dec.DecodeHeader(msg.Header.Get("Subject"))
+	require.NoError(t, err)
+	assert.Equal(t, subject, got)
+	for _, h := range []struct{ name, want string }{{"From", "Blög"}, {"To", "Zoë"}} {
+		addr, parseErr := mail.ParseAddress(msg.Header.Get(h.name))
+		require.NoError(t, parseErr, h.name)
+		assert.Equal(t, h.want, addr.Name, h.name)
+	}
+
+	// ASCII values are left exactly as configured.
+	raw, err = service.buildEmailMessage("Blog <blog@example.com>", "owner@example.com", "Hi", "")
+	require.NoError(t, err)
+	assert.Contains(t, raw, "From: Blog <blog@example.com>\r\nTo: owner@example.com\r\nSubject: Hi\r\n")
 }
