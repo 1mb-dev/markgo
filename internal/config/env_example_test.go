@@ -106,3 +106,33 @@ func TestEnvExampleMatchesConfig(t *testing.T) {
 		t.Errorf(".env.example lists keys config.go never reads: %v", m)
 	}
 }
+
+// docKeys returns every key docs/configuration.md documents in a table row.
+func docKeys(t *testing.T) map[string]bool {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(srcDir, "..", "..", "docs", "configuration.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile("(?m)^\\|\\s*`([A-Z][A-Z0-9_]*)`\\s*\\|")
+	keys := map[string]bool{}
+	for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+		keys[m[1]] = true
+	}
+	return keys
+}
+
+// docs/configuration.md is where an operator looks a setting up: every key
+// config.go reads has a row there, and every row names a key it reads.
+func TestConfigurationDocMatchesConfig(t *testing.T) {
+	cfg, doc := configKeys(t), docKeys(t)
+	if len(doc) == 0 {
+		t.Fatal("parsed no keys from docs/configuration.md; the parser is broken")
+	}
+	if m := missing(cfg, doc); len(m) > 0 {
+		t.Errorf("config.go reads keys docs/configuration.md does not document: %v", m)
+	}
+	if m := missing(doc, cfg); len(m) > 0 {
+		t.Errorf("docs/configuration.md documents keys config.go never reads: %v", m)
+	}
+}

@@ -36,15 +36,17 @@ Everything else has sensible defaults for development.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ARTICLES_PATH` | `./articles` | Directory containing markdown files. |
-| `STATIC_PATH` | *(empty)* | Overlay directory for static assets. When set and the directory exists, each request checks this path first and falls back to embedded assets per file. When unset or missing, all assets serve from the embedded FS. **Overriding a file costs its compression and ETag** — embedded assets ship pre-compressed brotli/gzip variants with a build-version ETag that answers 304, and a shadowed file gets neither (`main.css` measures 6,385 bytes embedded vs 38,725 shadowed). Override only the files you actually change; never point this at a full copy of `web/static`. Set `LOG_LEVEL=debug` to log each overlay hit. Use atomic writes (write to a temp file, then `mv`) for in-place updates to avoid serving partial content. |
+| `STATIC_PATH` | *(empty)* | Overlay directory for static assets. When set and the directory exists, each request checks this path first and falls back to embedded assets per file. When unset or missing, all assets serve from the embedded FS. **Overriding a file costs its compression and ETag** — embedded assets ship pre-compressed brotli/gzip variants with a build-version ETag that answers 304, and a shadowed file gets neither (`main.css` measures 6,385 bytes embedded vs 38,725 shadowed). Override only the files you actually change; never point this at a full copy of `web/static`. Set `LOG_LEVEL=debug` to log each overlay hit. Use atomic writes (write to a temp file, then `mv`) for in-place updates to avoid serving partial content. Paths with a segment starting with `.` (`.env`, `.git/`) are never served from it. Point it at an assets directory, never a project root, which would still serve `articles/`, drafts included. |
+| `FONT_PRELOAD_URL` | `/static/fonts/inter/inter-latin.woff2` | Body font the `<head>` preloads. If you swap the font through a `STATIC_PATH` `fonts.css`, point this at the new file, or the page preloads a font it never renders. Set it empty to disable the preload. Startup warns when the URL does not resolve. |
 | `TEMPLATES_PATH` | *(empty)* | HTML templates directory. **Replace mode, not overlay** — if the directory contains any `*.html`, it must provide *every* template; embedded templates are not consulted for the gaps, so a version that adds a template will fail to render against a stale directory. Falls back to embedded when unset or when the directory holds no `*.html`. |
 
 ## Upload
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UPLOAD_PATH` | `./uploads` | Directory for slug-scoped file uploads. Created at startup if missing. |
+| `UPLOAD_PATH` | `./uploads` | Directory for slug-scoped file uploads. Created at startup if missing. Files are served as found, symlinks followed: keep it writable by markgo only. |
 | `UPLOAD_MAX_SIZE` | `10485760` | Maximum upload file size in bytes (default 10MB, max 100MB). |
+| `ORPHAN_SWEEP_DISABLED` | `false` | Once per startup markgo removes files under `<UPLOAD_PATH>/<slug>/` that no article references (banner or body). Set `true` if you manage files in the uploads tree yourself. |
 
 ## Blog
 
@@ -75,6 +77,9 @@ All fields are optional. The about page adapts to what's configured.
 | `ABOUT_LINKEDIN` | *(empty)* | Full LinkedIn profile URL. |
 | `ABOUT_MASTODON` | *(empty)* | Full Mastodon profile URL. |
 | `ABOUT_WEBSITE` | *(empty)* | Personal website URL. |
+| `ABOUT_REACH_HEADING` | `Reach out` | Heading of the contact section on /about. |
+| `ABOUT_EMAIL_HEADING` | `Email` | Heading above the email link on /about. |
+| `ABOUT_EMAIL_INTRO` | `Or drop a line directly.` | Line introducing the email link on /about. |
 
 ## Branding
 
@@ -213,6 +218,11 @@ Defaults are environment-aware: development allows 3000 general requests, produc
 | `RATE_LIMIT_GENERAL_WINDOW` | `900s` | Time window (15 minutes). |
 | `RATE_LIMIT_CONTACT_REQUESTS` | `5` | Contact form submissions per window. |
 | `RATE_LIMIT_CONTACT_WINDOW` | `3600s` | Time window (1 hour). |
+| `RATE_LIMIT_UPLOAD_REQUESTS` | `20` | Uploads per window (signed-in compose only). |
+| `RATE_LIMIT_UPLOAD_WINDOW` | `300s` | Time window (5 minutes). |
+| `RATE_LIMIT_LOGIN_REQUESTS` | `5` | Login attempts per window. |
+| `RATE_LIMIT_LOGIN_WINDOW` | `900s` | Time window (15 minutes). |
+| `TRUSTED_PROXIES` | *(empty)* | Comma-separated CIDRs or IPs of every proxy in front of markgo. Unset, loopback is trusted, so a same-host proxy needs nothing. An off-host proxy must be listed, or every visitor shares the proxy's limit. A malformed entry fails startup. |
 
 Sliding window per IP. Static assets are excluded from rate limiting.
 
