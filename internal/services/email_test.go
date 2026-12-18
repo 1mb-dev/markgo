@@ -116,6 +116,7 @@ func TestNewEmailService_InvalidConfigDisablesContact(t *testing.T) {
 	assert.Contains(t, buf.String(), "Contact form disabled")
 	err := svc.SendContactMessage(&models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"})
 	assert.ErrorIs(t, err, apperrors.ErrEmailNotConfigured)
+	assert.Contains(t, buf.String(), "Contact form disabled, skipping email send")
 }
 
 func TestEmailService_SendContactMessage_NoCredentials(t *testing.T) {

@@ -70,7 +70,7 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 // SendContactMessage sends a contact form message via email
 func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 	if !e.enabled {
-		e.logger.Warn("Email not configured, skipping email send")
+		e.logger.Warn("Contact form disabled, skipping email send")
 		return apperrors.ErrEmailNotConfigured
 	}
 
