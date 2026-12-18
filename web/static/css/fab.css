@@ -71,10 +71,10 @@
     }
 
     .fab:hover {
-        transform: none;
+        transform: none !important;
     }
 
     .fab:active {
-        transform: none;
+        transform: none !important;
     }
 }

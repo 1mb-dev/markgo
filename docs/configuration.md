@@ -57,7 +57,7 @@ Everything else has sensible defaults for development.
 | `BLOG_AUTHOR_EMAIL` | *(empty)* | Author email for feeds; also the default `EMAIL_TO`. |
 | `BLOG_LANGUAGE` | `en` | ISO 639-1 code (e.g., `en`, `en-US`, `fr`). |
 | `BLOG_THEME` | `default` | Color theme name. |
-| `BLOG_STYLE` | `minimal` | CSS style theme: `minimal`, `editorial`, or `bold`. |
+| `BLOG_STYLE` | `minimal` | Style theme. `minimal` ships; any other name loads `<STATIC_PATH>/css/themes/<name>.css`. The theme loads after every other stylesheet. |
 | `BLOG_POSTS_PER_PAGE` | `10` | Items per page in listings (1-100). |
 
 ## About Page
@@ -117,7 +117,7 @@ Drop your SVG at `<STATIC_PATH>/img/brand-logo.svg`. markgo reads it at startup 
 | `<STATIC_PATH>/img/og-default.png` | Default Open Graph card |
 | `<STATIC_PATH>/img/og-article-default.png` | Per-article OG fallback |
 | `<STATIC_PATH>/fonts/...` | Custom web fonts (referenced via `@font-face` in CSS) |
-| `<STATIC_PATH>/css/<BLOG_STYLE>.css` | Custom theme stylesheet (any `BLOG_STYLE` name accepted) |
+| `<STATIC_PATH>/css/themes/<BLOG_STYLE>.css` | Custom theme stylesheet (any `BLOG_STYLE` name accepted) |
 | `<STATIC_PATH>/sw.js` | Custom service worker — operator owns their `CACHE_VERSION` and bypasses the build-version auto-bump (see [Service worker cache version](#service-worker-cache-version-v3170)) |
 
 ### Service worker cache version (v3.17.0+)

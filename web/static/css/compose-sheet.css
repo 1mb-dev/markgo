@@ -323,6 +323,6 @@
     }
 
     .compose-sheet-save-draft:hover {
-        transform: none;
+        transform: none !important;
     }
 }
