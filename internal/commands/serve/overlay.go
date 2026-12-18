@@ -15,19 +15,14 @@ package serve
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/1mb-dev/markgo/internal/config"
 )
 
 type overlayFS struct {
@@ -37,68 +32,39 @@ type overlayFS struct {
 }
 
 func newOverlayFS(local, embedded http.FileSystem, logger *slog.Logger) *overlayFS {
-	return &overlayFS{local: noDotfiles{local}, embedded: embedded, logger: logger}
+	return &overlayFS{local: assetFiles{local}, embedded: embedded, logger: logger}
 }
 
-// noDotfiles hides every path with a segment starting with "." from the
-// operator tree: STATIC_PATH set to a project root would otherwise serve .env
-// and .git. Hidden paths read as absent, so they fall through to the embedded
-// tree, which ships no dotfiles (web/embed_test.go).
-type noDotfiles struct{ http.FileSystem }
+// assetExtensions are the file types the operator tree may serve: what the
+// embedded tree ships (web/embed_test.go) plus the image and font formats an
+// operator overlays. Every other file reads as absent. STATIC_PATH may hold,
+// or reach through a symlink or mount, the articles tree (drafts), uploads or
+// logs; /static serves a file inline, typed by extension or else by content,
+// so only a fixed set of asset types is safe to serve from it.
+var assetExtensions = map[string]bool{
+	".css": true, ".js": true, ".mjs": true, ".map": true,
+	".woff": true, ".woff2": true, ".ttf": true, ".otf": true,
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true, ".svg": true, ".ico": true,
+	".json": true, ".webmanifest": true, ".txt": true,
+}
 
-func (d noDotfiles) Open(name string) (http.File, error) {
-	for _, seg := range strings.Split(path.Clean("/"+name), "/") {
+// assetFiles serves from the operator tree only asset files (assetExtensions)
+// on paths with no segment starting with ".": STATIC_PATH set to a project
+// root would otherwise serve .env, .git, drafts and uploads. Hidden paths read
+// as absent, so they fall through to the embedded tree.
+type assetFiles struct{ http.FileSystem }
+
+func (a assetFiles) Open(name string) (http.File, error) {
+	clean := path.Clean("/" + name)
+	for _, seg := range strings.Split(clean, "/") {
 		if strings.HasPrefix(seg, ".") {
 			return nil, fs.ErrNotExist
 		}
 	}
-	return d.FileSystem.Open(name)
-}
-
-// checkOverlayScope refuses a STATIC_PATH that holds ARTICLES_PATH or
-// UPLOAD_PATH: /static would serve drafts raw and uploads inline, typed by
-// content. Directories compare by identity (os.SameFile) after symlinks
-// resolve, so case-insensitive and symlinked paths match; a path not created
-// yet (UPLOAD_PATH is made at startup) is checked through its nearest
-// existing parent. A symlink inside STATIC_PATH pointing out is not detected.
-func checkOverlayScope(cfg *config.Config) error {
-	if !dirExists(cfg.StaticPath) {
-		return nil
+	if !assetExtensions[strings.ToLower(path.Ext(clean))] {
+		return nil, fs.ErrNotExist
 	}
-	static, err := os.Stat(cfg.StaticPath)
-	if err != nil {
-		return nil
-	}
-	for _, p := range []struct{ key, path string }{
-		{"ARTICLES_PATH", cfg.ArticlesPath},
-		{"UPLOAD_PATH", cfg.Upload.Path},
-	} {
-		if p.path != "" && dirWithin(p.path, static) {
-			return fmt.Errorf("STATIC_PATH %q contains %s %q, which /static would serve to anyone: point STATIC_PATH at a directory holding only the assets you override", cfg.StaticPath, p.key, p.path)
-		}
-	}
-	return nil
-}
-
-// dirWithin reports whether dir is root or lies below it.
-func dirWithin(dir string, root os.FileInfo) bool {
-	cur, err := filepath.Abs(dir)
-	if err != nil {
-		return false
-	}
-	if resolved, evalErr := filepath.EvalSymlinks(cur); evalErr == nil {
-		cur = resolved
-	}
-	for {
-		if info, statErr := os.Stat(cur); statErr == nil && os.SameFile(info, root) {
-			return true
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return false
-		}
-		cur = parent
-	}
+	return a.FileSystem.Open(name)
 }
 
 // Open returns the local file if present, otherwise the embedded file.

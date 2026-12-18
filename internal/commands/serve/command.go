@@ -195,10 +195,6 @@ func gracefulShutdown(
 }
 
 func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *middleware.SessionStore, error) {
-	if err := checkOverlayScope(cfg); err != nil {
-		return nil, nil, err
-	}
-
 	// Initialize services
 	articleService, err := services.NewArticleService(cfg.ArticlesPath, cfg.Upload.Path, logger)
 	if err != nil {
