@@ -804,7 +804,15 @@ func (e *EmailConfig) Envelope() (from, to string, err error) {
 	if err != nil {
 		return "", "", apperrors.NewConfigError("to", e.To, "Invalid 'to' email address format", apperrors.ErrConfigValidation)
 	}
-	return f.Address, t.Address, nil
+	return envelopeAddr(f), envelopeAddr(t), nil
+}
+
+// envelopeAddr gives the bare address with its local part re-quoted where needed:
+// ParseAddress strips the quotes, and `"john doe"@example.com` without them is not
+// a valid MAIL FROM or RCPT TO path.
+func envelopeAddr(a *mail.Address) string {
+	s := (&mail.Address{Address: a.Address}).String()
+	return strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">")
 }
 
 // Validate rate limit configuration

@@ -145,6 +145,24 @@ func TestSendContactMessage_DisplayNameEnvelope(t *testing.T) {
 	}
 }
 
+func TestSendContactMessage_QuotedLocalPartEnvelope(t *testing.T) {
+	got := make(chan string, 1)
+	port := fakeSMTP(t, "127.0.0.1:0", authServer(got, true))
+	svc := newTestEmailService(&config.EmailConfig{
+		Host: "127.0.0.1", Port: port, Username: "u", Password: "p",
+		From: `"blog desk"@example.com`, To: `Jane <"jane doe"@example.com>`,
+	})
+
+	require.NoError(t, sendWithin(t, svc, 3*time.Second))
+	select {
+	case msg := <-got:
+		assert.Contains(t, msg, "MAIL FROM:<\"blog desk\"@example.com>\r\n")
+		assert.Contains(t, msg, "RCPT TO:<\"jane doe\"@example.com>\r\n")
+	case <-time.After(time.Second):
+		t.Fatal("server never received the message")
+	}
+}
+
 // authServer speaks just enough SMTP with AUTH PLAIN; answerQuit false stalls on QUIT.
 // got receives the MAIL and RCPT lines followed by the message.
 func authServer(got chan<- string, answerQuit bool) func(net.Conn) {
