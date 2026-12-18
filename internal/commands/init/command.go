@@ -5,9 +5,11 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -356,11 +358,21 @@ ADMIN_PASSWORD=
 		config.Description,
 		config.Author,
 		config.Email,
-		config.Domain,
+		emailDomain(config.Domain),
 		config.Email,
 	)
 
 	return os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0o600)
+}
+
+// emailDomain drops a numeric port: an address's domain cannot carry one.
+func emailDomain(domain string) string {
+	if host, port, err := net.SplitHostPort(domain); err == nil {
+		if _, err := strconv.ParseUint(port, 10, 16); err == nil {
+			return host
+		}
+	}
+	return domain
 }
 
 func createSampleArticles(dir string, config *BlogConfig) error {
