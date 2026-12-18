@@ -111,8 +111,8 @@ func TestSendContactMessage_IPv6LiteralHost(t *testing.T) {
 		}
 	})
 
-	// A bracketed literal dialed before JoinHostPort; loopback PlainAuth still
-	// refuses it, so only the dial is asserted.
+	// PlainAuth refuses "[::1]" over plaintext (it exempts only the bare
+	// loopback names), so only the dial is asserted.
 	t.Run("bracketed literal dials", func(t *testing.T) {
 		port := fakeSMTP(t, "[::1]:0", authServer(make(chan string, 1), true))
 		svc := smtpTestService("[::1]", port, 2*time.Second)
