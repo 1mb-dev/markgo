@@ -1,14 +1,18 @@
 package services
 
 import (
+	"bytes"
 	"errors"
 	"log/slog"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/1mb-dev/markgo/internal/config"
+	apperrors "github.com/1mb-dev/markgo/internal/errors"
 	"github.com/1mb-dev/markgo/internal/models"
 )
 
@@ -25,7 +29,7 @@ func TestNewEmailService(t *testing.T) {
 		config  config.EmailConfig
 		hasAuth bool
 	}{
-		{"with credentials", config.EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "u", Password: "p", From: "a@b.com", To: "c@d.com", UseSSL: true}, true},
+		{"with credentials", config.EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "u", Password: "p", From: "a@b.com", To: "c@d.com"}, true},
 		{"without credentials", config.EmailConfig{Host: "smtp.gmail.com", Port: 587, From: "a@b.com", To: "c@d.com"}, false},
 		{"empty config", config.EmailConfig{}, false},
 	}
@@ -43,6 +47,78 @@ func TestNewEmailService(t *testing.T) {
 	}
 }
 
+// A 465 server expects TLS before the greeting while net/smtp waits for the
+// 220, so every send stalls to smtpTimeout: 465 must hide the form, not only warn.
+func TestNewEmailService_ImplicitTLSPortDisablesContact(t *testing.T) {
+	creds := config.EmailConfig{Host: "smtp.example.com", Username: "u", Password: "p", From: "a@example.com", To: "b@example.com"}
+	tests := []struct {
+		port    int
+		enabled bool
+	}{
+		{465, false},
+		{587, true},
+	}
+	for _, tt := range tests {
+		t.Run(strconv.Itoa(tt.port), func(t *testing.T) {
+			var buf bytes.Buffer
+			cfg := creds
+			cfg.Port = tt.port
+			svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+
+			assert.Equal(t, tt.enabled, cfg.Enabled())
+			assert.Equal(t, tt.enabled, svc.enabled)
+			if tt.enabled {
+				assert.Empty(t, buf.String())
+				return
+			}
+			assert.Equal(t, 1, strings.Count(buf.String(), "level=WARN"), buf.String())
+			assert.Contains(t, buf.String(), "Contact form disabled: invalid email configuration")
+			assert.Contains(t, buf.String(), "Email port 465 (implicit TLS) is not supported; use 587 (STARTTLS)")
+		})
+	}
+}
+
+// EMAIL_HOST, EMAIL_USERNAME and EMAIL_PASSWORD default empty, so any of them
+// set means the operator meant to enable mail. EMAIL_FROM and EMAIL_TO have
+// defaults and say nothing.
+func TestNewEmailService_WarnsOnPartialSetup(t *testing.T) {
+	defaults := config.EmailConfig{Port: 587, From: "noreply@yourdomain.com", To: "me@example.com"}
+	tests := []struct {
+		name   string
+		mutate func(*config.EmailConfig)
+		warn   bool
+	}{
+		{"defaults", func(*config.EmailConfig) {}, false},
+		{"host only", func(c *config.EmailConfig) { c.Host = "smtp.example.com" }, true},
+		{"username only", func(c *config.EmailConfig) { c.Username = "u" }, true},
+		{"password only", func(c *config.EmailConfig) { c.Password = "p" }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			cfg := defaults
+			tt.mutate(&cfg)
+			NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+			if tt.warn {
+				assert.Contains(t, buf.String(), "Contact form disabled: invalid email configuration")
+			} else {
+				assert.Empty(t, buf.String())
+			}
+		})
+	}
+}
+
+func TestNewEmailService_InvalidConfigDisablesContact(t *testing.T) {
+	var buf bytes.Buffer
+	cfg := config.EmailConfig{Host: "127.0.0.1", Port: 1, Username: "u", Password: "p", From: "not-an-email", To: "b@example.com"}
+	svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+
+	assert.Contains(t, buf.String(), "Contact form disabled")
+	err := svc.SendContactMessage(&models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"})
+	assert.ErrorIs(t, err, apperrors.ErrEmailNotConfigured)
+	assert.Contains(t, buf.String(), "Contact form disabled, skipping email send")
+}
+
 func TestEmailService_SendContactMessage_NoCredentials(t *testing.T) {
 	configs := []config.EmailConfig{
 		{Host: "smtp.example.com", Port: 587, From: "a@b.com", To: "c@d.com"},
@@ -54,7 +130,7 @@ func TestEmailService_SendContactMessage_NoCredentials(t *testing.T) {
 		service := newTestEmailService(&cfg)
 		err := service.SendContactMessage(msg)
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "email credentials not configured")
+		assert.Contains(t, err.Error(), "email not configured")
 	}
 }
 

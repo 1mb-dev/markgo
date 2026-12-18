@@ -1,6 +1,6 @@
 module github.com/1mb-dev/markgo
 
-go 1.26.10
+go 1.26.12
 
 require (
 	github.com/1mb-dev/obcache-go/v2 v2.1.1

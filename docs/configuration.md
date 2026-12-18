@@ -54,7 +54,7 @@ Everything else has sensible defaults for development.
 | `BLOG_TAGLINE` | *(empty)* | Short tagline under the title. Falls back to `BLOG_DESCRIPTION`. |
 | `BLOG_DESCRIPTION` | `Your blog description goes here` | Used in feeds, footer, and SEO. |
 | `BLOG_AUTHOR` | `Your Name` | Author name for articles and feeds. |
-| `BLOG_AUTHOR_EMAIL` | `your.email@example.com` | Author email for feeds. |
+| `BLOG_AUTHOR_EMAIL` | *(empty)* | Author email for feeds; also the default `EMAIL_TO`. |
 | `BLOG_LANGUAGE` | `en` | ISO 639-1 code (e.g., `en`, `en-US`, `fr`). |
 | `BLOG_THEME` | `default` | Color theme name. |
 | `BLOG_STYLE` | `minimal` | CSS style theme: `minimal`, `editorial`, or `bold`. |
@@ -192,17 +192,16 @@ Session: cookie-based, 7-day expiry, HttpOnly, SameSite=Strict. CSRF: double-sub
 
 ## Email (Contact Form)
 
-Leave `EMAIL_HOST` empty to disable the contact form. When email is not configured, the about page shows a mailto link instead.
+With `BLOG_AUTHOR_EMAIL` set, the about page shows the contact form when the settings below form a valid config, and a mailto link to `BLOG_AUTHOR_EMAIL` otherwise. Email config never stops the server: once `EMAIL_HOST`, `EMAIL_USERNAME` or `EMAIL_PASSWORD` is set, an incomplete or invalid config logs a warning at startup naming the field.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `EMAIL_HOST` | *(empty)* | SMTP server (e.g., `smtp.gmail.com`). |
-| `EMAIL_PORT` | `587` | SMTP port. 587 (STARTTLS) recommended. |
+| `EMAIL_PORT` | `587` | SMTP port. 587 recommended. Mail upgrades to STARTTLS whenever the server offers it; 465 (implicit TLS) is not supported and disables the form. |
 | `EMAIL_USERNAME` | *(empty)* | SMTP auth username. |
 | `EMAIL_PASSWORD` | *(empty)* | SMTP auth password. |
 | `EMAIL_FROM` | `noreply@yourdomain.com` | Sender address. |
-| `EMAIL_TO` | `your.email@example.com` | Recipient for contact submissions. |
-| `EMAIL_USE_SSL` | `true` | Enable SSL/TLS encryption. |
+| `EMAIL_TO` | `BLOG_AUTHOR_EMAIL` | Recipient for contact submissions. |
 
 ## Rate Limiting
 

@@ -5,6 +5,43 @@ All notable changes to MarkGo will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.32.1] - 2026-12-18
+
+### Upgrading from 3.32.0
+
+- Delete `EMAIL_USE_SSL` from `.env`; nothing reads it.
+- An unset `EMAIL_TO` now sends contact mail to `BLOG_AUTHOR_EMAIL`. 3.32.0 sent it to the
+  placeholder `your.email@example.com`. With both unset the contact form is off.
+- Email settings no longer stop startup. An incomplete or invalid setup turns the contact
+  form off, and the about page falls back to its `BLOG_AUTHOR_EMAIL` mailto link; with
+  `EMAIL_HOST`, `EMAIL_USERNAME` or `EMAIL_PASSWORD` set, startup logs a warning naming the
+  field.
+- `EMAIL_PORT=465` turns the contact form off; use 587. 3.32.0 showed the form, and every
+  send failed after 10 seconds.
+- Rolling back to 3.32.0: an invalid email setup with `EMAIL_USERNAME` or `EMAIL_PASSWORD`
+  set stops 3.32.0 from starting, and an unset `EMAIL_TO` sends mail to
+  `your.email@example.com`.
+
+### Security
+
+- `go.mod` requires Go 1.26.12. A source build on Go 1.26.10 or 1.26.11 linked
+  GO-2026-7052, -7051, -7049, -7039, -7037 and -6859 from the standard library. Release
+  binaries and the image build on Go 1.27 and were not affected.
+
+### Removed
+
+- `EMAIL_USE_SSL`. It was read but unused; mail upgrades to STARTTLS whenever the server
+  offers it.
+
+### Fixed
+
+- `EMAIL_FROM` and `EMAIL_TO` with a display name (`Jane <jane@example.com>`) now deliver.
+  The SMTP envelope carries the bare address; headers keep the display name.
+- An IPv6 literal in `EMAIL_HOST`, bare or bracketed, connects.
+- `markgo init --quick` no longer writes a port into `EMAIL_FROM`
+  (`noreply@localhost:3000`), which failed validation once credentials were set.
+- The pages list and the admin AMA column take their width from `--max-content-width`.
+
 ## [3.32.0] - 2026-12-12
 
 ### Upgrading from 3.31.2

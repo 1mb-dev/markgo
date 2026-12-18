@@ -123,7 +123,6 @@ type EmailConfig struct {
 	Password string `json:"password"`
 	From     string `json:"from"`
 	To       string `json:"to"`
-	UseSSL   bool   `json:"use_ssl"`
 }
 
 // RateLimitConfig holds rate limiting configuration options.
@@ -311,8 +310,7 @@ func Load() (*Config, error) {
 			Username: getEnv("EMAIL_USERNAME", ""),
 			Password: getEnv("EMAIL_PASSWORD", ""),
 			From:     getEnv("EMAIL_FROM", "noreply@yourdomain.com"),
-			To:       getEnv("EMAIL_TO", "your.email@example.com"),
-			UseSSL:   getEnvBool("EMAIL_USE_SSL", true),
+			To:       getEnv("EMAIL_TO", ""),
 		},
 
 		RateLimit: RateLimitConfig{
@@ -419,6 +417,9 @@ func Load() (*Config, error) {
 		},
 
 		OrphanSweepDisabled: getEnvBool("ORPHAN_SWEEP_DISABLED", false),
+	}
+	if cfg.Email.To == "" {
+		cfg.Email.To = cfg.Blog.AuthorEmail
 	}
 
 	// Validate the configuration
@@ -641,13 +642,6 @@ func (c *Config) Validate() error {
 		return apperrors.NewConfigError("cache", c.Cache, "Invalid cache configuration", err)
 	}
 
-	// Validate email configuration (only if configured)
-	if c.Email.Username != "" || c.Email.Password != "" {
-		if err := c.Email.Validate(); err != nil {
-			return apperrors.NewConfigError("email", c.Email, "Invalid email configuration", err)
-		}
-	}
-
 	// Validate rate limit configuration
 	if err := c.RateLimit.Validate(); err != nil {
 		return apperrors.NewConfigError("rate_limit", c.RateLimit, "Invalid rate limit configuration", err)
@@ -759,39 +753,66 @@ func (c *CacheConfig) Validate() error {
 	return nil
 }
 
-// Validate email configuration
+// Enabled reports whether contact mail can be sent.
+func (e *EmailConfig) Enabled() bool {
+	return e.Validate() == nil
+}
+
+// Validate reports the first missing or malformed email setting. An invalid
+// config disables the contact form; it never refuses boot.
 func (e *EmailConfig) Validate() error {
+	_, _, err := e.Envelope()
+	return err
+}
+
+// Envelope returns the bare From and To addresses for MAIL FROM and RCPT TO, or
+// the first missing or malformed setting. From and To may carry a display name
+// (`Jane <jane@example.com>`), which belongs in the headers only.
+func (e *EmailConfig) Envelope() (from, to string, err error) {
 	if e.Host == "" {
-		return apperrors.NewConfigError("host", e.Host, "Email host cannot be empty", apperrors.ErrMissingConfig)
+		return "", "", apperrors.NewConfigError("host", e.Host, "Email host cannot be empty", apperrors.ErrMissingConfig)
 	}
 	if e.Port <= 0 || e.Port > 65535 {
-		return apperrors.NewConfigError("port", e.Port,
+		return "", "", apperrors.NewConfigError("port", e.Port,
 			"Email port must be between 1 and 65535", apperrors.ErrConfigValidation)
 	}
+	// net/smtp waits for the greeting a 465 server sends only after TLS.
+	if e.Port == 465 {
+		return "", "", apperrors.NewConfigError("port", e.Port,
+			"Email port 465 (implicit TLS) is not supported; use 587 (STARTTLS)", apperrors.ErrConfigValidation)
+	}
 	if e.Username == "" {
-		return apperrors.NewConfigError("username", e.Username,
+		return "", "", apperrors.NewConfigError("username", e.Username,
 			"Email username cannot be empty when email is configured", apperrors.ErrMissingConfig)
 	}
 	if e.Password == "" {
-		return apperrors.NewConfigError("password", "***",
+		return "", "", apperrors.NewConfigError("password", "***",
 			"Email password cannot be empty when email is configured", apperrors.ErrMissingConfig)
 	}
 	if e.From == "" {
-		return apperrors.NewConfigError("from", e.From, "Email 'from' address cannot be empty", apperrors.ErrMissingConfig)
+		return "", "", apperrors.NewConfigError("from", e.From, "Email 'from' address cannot be empty", apperrors.ErrMissingConfig)
 	}
 	if e.To == "" {
-		return apperrors.NewConfigError("to", e.To, "Email 'to' address cannot be empty", apperrors.ErrMissingConfig)
+		return "", "", apperrors.NewConfigError("to", e.To, "Email 'to' address cannot be empty", apperrors.ErrMissingConfig)
 	}
 
-	// Validate email addresses format
-	if _, err := mail.ParseAddress(e.From); err != nil {
-		return apperrors.NewConfigError("from", e.From, "Invalid 'from' email address format", apperrors.ErrConfigValidation)
+	f, err := mail.ParseAddress(e.From)
+	if err != nil {
+		return "", "", apperrors.NewConfigError("from", e.From, "Invalid 'from' email address format", apperrors.ErrConfigValidation)
 	}
-	if _, err := mail.ParseAddress(e.To); err != nil {
-		return apperrors.NewConfigError("to", e.To, "Invalid 'to' email address format", apperrors.ErrConfigValidation)
+	t, err := mail.ParseAddress(e.To)
+	if err != nil {
+		return "", "", apperrors.NewConfigError("to", e.To, "Invalid 'to' email address format", apperrors.ErrConfigValidation)
 	}
+	return envelopeAddr(f), envelopeAddr(t), nil
+}
 
-	return nil
+// envelopeAddr gives the bare address with its local part re-quoted where needed:
+// ParseAddress strips the quotes, and `"john doe"@example.com` without them is not
+// a valid MAIL FROM or RCPT TO path.
+func envelopeAddr(a *mail.Address) string {
+	s := (&mail.Address{Address: a.Address}).String()
+	return strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">")
 }
 
 // Validate rate limit configuration

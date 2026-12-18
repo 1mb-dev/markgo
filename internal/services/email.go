@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,10 @@ type EmailService struct {
 	blogTitle string
 	logger    *slog.Logger
 	auth      smtp.Auth
+	enabled   bool
+
+	envelopeFrom string
+	envelopeTo   string
 
 	smtpTimeout time.Duration
 }
@@ -43,12 +48,20 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 	if cfg.Username != "" && cfg.Password != "" {
 		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
 	}
+	envelopeFrom, envelopeTo, err := cfg.Envelope()
+	if err != nil && (cfg.Host != "" || cfg.Username != "" || cfg.Password != "") {
+		logger.Warn("Contact form disabled: invalid email configuration", "error", err)
+	}
 
 	return &EmailService{
 		config:    *cfg,
 		blogTitle: blogTitle,
 		logger:    logger,
 		auth:      auth,
+		enabled:   err == nil,
+
+		envelopeFrom: envelopeFrom,
+		envelopeTo:   envelopeTo,
 
 		smtpTimeout: smtpTimeout,
 	}
@@ -56,8 +69,8 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 
 // SendContactMessage sends a contact form message via email
 func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
-	if e.config.Username == "" || e.config.Password == "" {
-		e.logger.Warn("Email credentials not configured, skipping email send")
+	if !e.enabled {
+		e.logger.Warn("Contact form disabled, skipping email send")
 		return apperrors.ErrEmailNotConfigured
 	}
 
@@ -67,7 +80,7 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 		return apperrors.NewHTTPError(500, "Failed to generate email template", err)
 	}
 
-	if err := e.sendEmail(e.config.To, subject, body); err != nil {
+	if err := e.sendEmail(subject, body); err != nil {
 		return err
 	}
 
@@ -79,27 +92,27 @@ func (e *EmailService) SendContactMessage(msg *models.ContactMessage) error {
 	return nil
 }
 
-func (e *EmailService) sendEmail(to, subject, body string) error {
+func (e *EmailService) sendEmail(subject, body string) error {
 	// Build message — rejects header injection before anything is sent.
-	msg, err := e.buildEmailMessage(e.config.From, to, subject, body)
+	msg, err := e.buildEmailMessage(e.config.From, e.config.To, subject, body)
 	if err != nil {
 		e.logger.Warn("Rejected outbound email with unsafe header value (possible injection)",
-			"to", to,
+			"to", e.config.To,
 			"error", err)
 		return err
 	}
 
-	// Connect to SMTP server
-	addr := fmt.Sprintf("%s:%d", e.config.Host, e.config.Port)
+	// EMAIL_HOST may hold a bracketed IPv6 literal; JoinHostPort adds its own brackets.
+	addr := net.JoinHostPort(strings.Trim(e.config.Host, "[]"), strconv.Itoa(e.config.Port))
 
 	e.logger.Debug("Sending email",
 		"host", e.config.Host,
 		"port", e.config.Port,
-		"to", to,
+		"to", e.config.To,
 		"subject", subject)
 
 	// Send email
-	err = sendMail(addr, e.config.Host, e.smtpTimeout, e.auth, e.config.From, to, []byte(msg))
+	err = sendMail(addr, e.config.Host, e.smtpTimeout, e.auth, e.envelopeFrom, e.envelopeTo, []byte(msg))
 	if err != nil {
 		e.logger.Error("Failed to send email",
 			"error", err,

@@ -130,14 +130,28 @@ func TestAboutHandler_TemplateData(t *testing.T) {
 			wantEmailIntro:   "I read everything.",
 		},
 		{
+			name: "partial SMTP config: form hidden, mailto shown",
+			mutate: func(c *config.Config) {
+				c.Email.Host = "smtp.example.com"
+				c.Email.Username = "user"
+			},
+			wantHasContact:     true,
+			wantHasContactForm: false,
+			wantHeading:        "Ask me anything",
+			wantIntro:          "Curious about something?",
+			wantLabel:          "Submit Question",
+			wantReachHeading:   "Reach out",
+			wantEmailHeading:   "Email",
+			wantEmailIntro:     "Or drop a line directly.",
+		},
+		{
 			// Regression guard for the v3.14.0 PR #76 finding: AMA card
 			// must keep rendering even when SMTP is fully configured.
 			// has_contact_form=true gates the mailto card but the
 			// template (about.html) renders AMA unconditionally.
 			name: "SMTP configured — AMA still rendered, mailto suppressed",
 			mutate: func(c *config.Config) {
-				c.Email.Host = "smtp.example.com"
-				c.Email.Username = "user"
+				c.Email = config.EmailConfig{Host: "smtp.example.com", Port: 587, Username: "user", Password: "pass", From: "blog@example.com", To: "author@example.com"}
 			},
 			wantHasContact:     true,
 			wantHasContactForm: true,
