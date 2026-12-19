@@ -44,7 +44,7 @@ Everything else has sensible defaults for development.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UPLOAD_PATH` | `./uploads` | Directory for slug-scoped file uploads. Created at startup if missing. Files are served as found, symlinks followed: keep it writable by markgo only, and apart from `STATIC_PATH`: the startup sweep deletes any file under `UPLOAD_PATH` no article references. |
+| `UPLOAD_PATH` | `./uploads` | Directory for slug-scoped file uploads. Created at startup if missing. Files are served as found, symlinks followed: keep it writable by markgo only, and apart from `STATIC_PATH`: unless `ORPHAN_SWEEP_DISABLED=true`, startup deletes files in `<UPLOAD_PATH>/<slug>/` that no article references. |
 | `UPLOAD_MAX_SIZE` | `10485760` | Maximum upload file size in bytes (default 10MB, max 100MB). |
 | `ORPHAN_SWEEP_DISABLED` | `false` | Once per startup markgo removes files under `<UPLOAD_PATH>/<slug>/` that no article references (banner or body). Set `true` if you manage files in the uploads tree yourself. |
 
