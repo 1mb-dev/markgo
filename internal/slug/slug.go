@@ -65,11 +65,10 @@ func Generate(title string) string {
 }
 
 // FromTitle derives a new post's slug: Generate, cut to MaxLength at the last
-// hyphen that fits, or at MaxLength inside a word when that hyphen would drop
-// more than half. It equals Generate
-// up to MaxLength. Compose uses it (its post form has no slug field) and
-// writes the result to frontmatter `slug:`; a stored article without one keeps
-// its uncut Generate slug, so no served URL moves.
+// hyphen that fits, or at MaxLength inside a word when cutting at that hyphen
+// would keep MaxLength/2 characters or fewer. It equals Generate up to
+// MaxLength. Compose writes the result to frontmatter `slug:`; a stored
+// article without one keeps its uncut Generate slug, so no served URL moves.
 func FromTitle(title string) string {
 	s := Generate(title)
 	if len(s) <= MaxLength {
