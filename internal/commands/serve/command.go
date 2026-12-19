@@ -394,7 +394,7 @@ func mountStatic(router *gin.Engine, staticSub fs.FS, cfg *config.Config, logger
 	// ETag instead of dropping the whole tree to uncompressed (#128).
 	table := buildPrecompressTable(staticSub, swCacheVersion(constants.AppVersion), logger)
 	staticGroup := router.Group(staticURLPrefix)
-	staticGroup.Use(middleware.PublicMaxAge(publicMaxAge), precompressedStatic(table, overlay))
+	staticGroup.Use(middleware.PublicMaxAge(publicMaxAge), pinStaticType(), precompressedStatic(table, overlay))
 	staticGroup.StaticFS("/", &gin.OnlyFilesFS{FileSystem: staticFS})
 }
 

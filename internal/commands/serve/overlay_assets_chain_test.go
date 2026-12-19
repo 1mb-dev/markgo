@@ -2,6 +2,7 @@ package serve
 
 import (
 	"io/fs"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -162,7 +163,7 @@ func TestStaticOverlay_ServesDocumentedAssets(t *testing.T) {
 	files := []string{
 		"css/themes/probe.css", "js/extra.js", "fonts/face.woff2", "fonts/face.woff",
 		"img/favicon.svg", "img/favicon-32x32.png", "img/banners/a.jpg", "img/banners/b.webp",
-		"img/banners/c.avif", "img/x.gif", "img/y.ico", "data.json", "notes.txt",
+		"img/banners/c.avif", "img/x.gif", "img/y.ico", "notes.txt",
 	}
 	for _, f := range files {
 		writeFile(t, filepath.Join(static, f), "overlay")
@@ -182,17 +183,89 @@ func TestStaticOverlay_ServesDocumentedAssets(t *testing.T) {
 
 // An operator can shadow any file markgo ships, so every embedded extension
 // must be an asset type.
-func TestAssetExtensions_CoverEmbeddedTree(t *testing.T) {
+func TestAssetTypes_CoverEmbeddedTree(t *testing.T) {
 	err := fs.WalkDir(web.Assets, "static", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		if !assetExtensions[strings.ToLower(path.Ext(p))] {
-			t.Errorf("%s: extension not in assetExtensions, so an overlay cannot shadow it", p)
+		if _, ok := assetTypes[strings.ToLower(path.Ext(p))]; !ok {
+			t.Errorf("%s: extension not in assetTypes, so an overlay cannot shadow it", p)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Every asset type is served with its pinned Content-Type, never one sniffed
+// from the body: an upload holding HTML, reached through STATIC_PATH, must not
+// be served as a page whatever its extension.
+func TestStaticOverlay_PinsAssetTypes(t *testing.T) {
+	// The host MIME database may already agree with assetTypes, which would
+	// pass this test with no pin; give every asset type a wrong one.
+	for ext := range assetTypes {
+		if err := mime.AddExtensionType(ext, "application/x-unpinned"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for ext, ct := range assetTypes {
+			_ = mime.AddExtensionType(ext, ct)
+		}
+	})
+	root := t.TempDir()
+	uploads := mkdir(t, filepath.Join(root, "uploads"))
+	static := mkdir(t, filepath.Join(uploads, "assets"))
+	h := overlayServer(t, static, mkdir(t, filepath.Join(root, "articles")), uploads)
+	for ext, want := range assetTypes {
+		name := "1-x-ab" + ext
+		writeFile(t, filepath.Join(static, name), "<!DOCTYPE html><html><body><form>x</form></body></html>")
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(method, "/static/"+name, http.NoBody))
+			if w.Code != http.StatusOK {
+				t.Errorf("%s /static/%s = %d, want 200", method, name, w.Code)
+			}
+			if got := w.Header().Get("Content-Type"); got != want {
+				t.Errorf("%s /static/%s Content-Type = %q, want %q", method, name, got, want)
+			}
+		}
+	}
+}
+
+// Data files a project root holds are not asset types, so /static never
+// serves them.
+func TestStaticOverlay_ProjectRootDataFiles(t *testing.T) {
+	root := t.TempDir()
+	articles := mkdir(t, filepath.Join(root, "articles"))
+	for _, f := range []string{"credentials.json", "app.map", "site.webmanifest", "mod.mjs", "logs/markgo.json"} {
+		writeFile(t, filepath.Join(root, f), "{}")
+	}
+	h := overlayServer(t, root, articles, filepath.Join(root, "uploads"))
+	for _, f := range []string{"credentials.json", "app.map", "site.webmanifest", "mod.mjs", "logs/markgo.json"} {
+		if got := status(h, "/static/"+f); got != http.StatusNotFound {
+			t.Errorf("GET /static/%s = %d, want 404", f, got)
+		}
+	}
+}
+
+// A missing asset gets the HTML 404 page, typed as HTML, not as the asset
+// type pinned before the file server found nothing. A live server, since the
+// page streams with no Content-Type and net/http sniffs it.
+func TestStaticOverlay_MissingAssetIs404Page(t *testing.T) {
+	root := t.TempDir()
+	h := overlayServer(t, mkdir(t, filepath.Join(root, "static")), mkdir(t, filepath.Join(root, "articles")), filepath.Join(root, "uploads"))
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	for ext := range assetTypes {
+		res, err := http.Get(srv.URL + "/static/missing" + ext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusNotFound || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+			t.Errorf("GET /static/missing%s = %d %q, want 404 text/html", ext, res.StatusCode, res.Header.Get("Content-Type"))
+		}
 	}
 }

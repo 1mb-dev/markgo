@@ -107,6 +107,9 @@ func (r *Router) ClearCache(c *gin.Context) {
 
 // NotFound handles 404 errors.
 func (r *Router) NotFound(c *gin.Context) {
+	// /static pins an asset's Content-Type before the file server finds no
+	// file; left set, it would type this page as that asset.
+	c.Writer.Header().Del("Content-Type")
 	data := r.base.buildBaseTemplateData("Page Not Found")
 	data["template"] = "404"
 	data["description"] = "The page you're looking for was not found"

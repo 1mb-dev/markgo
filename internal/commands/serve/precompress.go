@@ -49,8 +49,8 @@ const staticURLPrefix = "/static"
 // stdlib's table is platform-dependent and historically wrong for .js. Add an
 // extension here to extend coverage.
 var compressibleTypes = map[string]string{
-	".css": "text/css; charset=utf-8",
-	".js":  "text/javascript; charset=utf-8",
+	".css": assetTypes[".css"],
+	".js":  assetTypes[".js"],
 }
 
 // variant is one pre-encoded representation of a static file.

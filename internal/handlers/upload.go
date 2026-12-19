@@ -24,8 +24,8 @@ var (
 	// execute. Anything else is accepted on purpose (an operator may share code,
 	// data or config), and is safe to serve only because /uploads serves every
 	// non-image as an attachment with nosniff (IsInlineUpload). The STATIC_PATH
-	// overlay serves only asset types (assetExtensions in serve), so an upload
-	// reached through it is never typed as a page.
+	// overlay serves only asset types, each with a fixed type (assetTypes in
+	// serve), so an upload reached through it is never typed as a page.
 	blockedExtensions = map[string]bool{
 		".exe": true, ".bat": true, ".cmd": true, ".sh": true,
 		".com": true, ".msi": true, ".dll": true, ".so": true,
