@@ -5,6 +5,48 @@ All notable changes to MarkGo will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.33.0] - 2026-12-19
+
+### Upgrading from 3.32.1
+
+- `STATIC_PATH` serves only `.css`, `.js`, `.txt`, `.woff`, `.woff2`, `.ttf`, `.otf`,
+  `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg` and `.ico`, and nothing on a
+  path with a segment starting with `.`. Any other file there (`.json`, `.html`, `.md`,
+  `.xml`, `.pdf`, `.map`, `.webmanifest`, `.well-known/`) now returns 404; serve it
+  another way. Every file of a listed type under `STATIC_PATH` is public.
+- `TEMPLATES_PATH`: re-copy `base.html` and `compose.html`.
+- The `BLOG_STYLE` theme now links after every page stylesheet, so its rules beat
+  component rules of equal specificity: check a custom theme for rules that used to lose.
+  Custom themes load from `<STATIC_PATH>/css/themes/<name>.css`; the docs said
+  `css/<name>.css`.
+- Compose refuses a title or description over 500 characters with a 400. An edit or
+  publish keeps a longer value already in the file, as long as it does not grow.
+- Rolling back to 3.32.1 needs no migration; 3.32.1 serves every file under
+  `STATIC_PATH` again.
+
+### Security
+
+- `/static` serves no dotfiles and only asset types from `STATIC_PATH`. 3.32.1 served any
+  file under it, so one pointed at a project root served `.env` and files under `.git/`.
+- `/static` sends each asset type with a fixed Content-Type, never one sniffed from the
+  file, so a file holding HTML reached through `STATIC_PATH` is not served as a page.
+- A response outside the public routes that sets a cookie, `no-cache` in 3.32.1, is now
+  `private, no-cache`, so a shared cache does not replay it to another visitor.
+
+### Fixed
+
+- Thoughts and AMAs are named by their display title in BreadcrumbList data,
+  `og:image:alt`, `twitter:image:alt` and the `itemprop` name.
+- The contact form's SMTP deadline stays inside `SERVER_WRITE_TIMEOUT` (two-thirds of it,
+  at most 10 seconds), and startup warns when that shortens it.
+- Non-ASCII display names and subjects in contact mail are RFC 2047 encoded, and long
+  headers are folded under 998 octets.
+- An `.ico` upload is inserted as an image, not a link.
+- Compose cuts a slug derived from a long title to 100 characters; 3.32.1 failed with a
+  500 when the slug made the post's filename too long for the filesystem. Stored slugs do
+  not change.
+- `docs/configuration.md` lists every key the config reads.
+
 ## [3.32.1] - 2026-12-18
 
 ### Upgrading from 3.32.0
