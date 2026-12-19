@@ -246,6 +246,20 @@ func TestPreview(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpload(t *testing.T) {
+	t.Run("ico upload returns image markdown, as it is served inline", func(t *testing.T) {
+		handler, _ := createTestComposeHandler(t, nil)
+		req := createMultipartRequest(t, "file", "site-icon.ico", []byte{0, 0, 1, 0}, nil)
+		w := httptest.NewRecorder()
+		router := gin.New()
+		router.POST("/compose/upload/:slug", handler.Upload)
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.True(t, strings.HasPrefix(resp["markdown"], "![site-icon]"), resp["markdown"])
+	})
+
 	t.Run("valid JPEG upload returns image markdown", func(t *testing.T) {
 		handler, tmpDir := createTestComposeHandler(t, nil)
 
@@ -2004,4 +2018,42 @@ func TestHandleEdit_OversizedBody(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+}
+
+// An over-long field is the operator's to fix: both form paths re-render with
+// the reason and a 400, never the generic 500 retry message.
+func TestComposeForms_OverLongTitleIs400(t *testing.T) {
+	long := strings.Repeat("a", 501)
+	for _, tc := range []struct{ name, path, route string }{
+		{"submit", "/compose", "/compose"},
+		{"edit", "/compose/edit/existing-post", "/compose/edit/:slug"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			writeDraftArticle(t, tmpDir, "existing-post", false)
+			cfg := &config.Config{Environment: "test", ArticlesPath: tmpDir, Blog: config.BlogConfig{Title: "Test Blog"}}
+			tpl := &MockTemplateService{}
+			base := NewBaseHandler(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), tpl, &BuildInfo{Version: "test"}, &MockSEOService{})
+			handler := NewComposeHandler(base, compose.NewService(tmpDir, "Author"), &MockArticleService{}, &MockMarkdownRenderer{})
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set("csrf_secure", false)
+				c.Next()
+			})
+			if tc.name == "submit" {
+				router.POST(tc.route, handler.HandleSubmit)
+			} else {
+				router.POST(tc.route, handler.HandleEdit)
+			}
+
+			form := url.Values{"content": {"Body text."}, "title": {long}, "_csrf": {"test-token"}}
+			req := httptest.NewRequest("POST", tc.path, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, "The title is longer than 500 characters.", tpl.LastData["error"])
+		})
+	}
 }

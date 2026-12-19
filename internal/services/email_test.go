@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"mime"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/1mb-dev/markgo/internal/config"
 	apperrors "github.com/1mb-dev/markgo/internal/errors"
@@ -20,7 +24,7 @@ const testBlogTitle = "TestBlog"
 
 func newTestEmailService(cfg *config.EmailConfig) *EmailService {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	return NewEmailService(cfg, testBlogTitle, logger)
+	return NewEmailService(cfg, testBlogTitle, 0, logger)
 }
 
 func TestNewEmailService(t *testing.T) {
@@ -63,7 +67,7 @@ func TestNewEmailService_ImplicitTLSPortDisablesContact(t *testing.T) {
 			var buf bytes.Buffer
 			cfg := creds
 			cfg.Port = tt.port
-			svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+			svc := NewEmailService(&cfg, testBlogTitle, 0, slog.New(slog.NewTextHandler(&buf, nil)))
 
 			assert.Equal(t, tt.enabled, cfg.Enabled())
 			assert.Equal(t, tt.enabled, svc.enabled)
@@ -98,7 +102,7 @@ func TestNewEmailService_WarnsOnPartialSetup(t *testing.T) {
 			var buf bytes.Buffer
 			cfg := defaults
 			tt.mutate(&cfg)
-			NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+			NewEmailService(&cfg, testBlogTitle, 0, slog.New(slog.NewTextHandler(&buf, nil)))
 			if tt.warn {
 				assert.Contains(t, buf.String(), "Contact form disabled: invalid email configuration")
 			} else {
@@ -111,7 +115,7 @@ func TestNewEmailService_WarnsOnPartialSetup(t *testing.T) {
 func TestNewEmailService_InvalidConfigDisablesContact(t *testing.T) {
 	var buf bytes.Buffer
 	cfg := config.EmailConfig{Host: "127.0.0.1", Port: 1, Username: "u", Password: "p", From: "not-an-email", To: "b@example.com"}
-	svc := NewEmailService(&cfg, testBlogTitle, slog.New(slog.NewTextHandler(&buf, nil)))
+	svc := NewEmailService(&cfg, testBlogTitle, 0, slog.New(slog.NewTextHandler(&buf, nil)))
 
 	assert.Contains(t, buf.String(), "Contact form disabled")
 	err := svc.SendContactMessage(&models.ContactMessage{Name: "A", Email: "a@example.com", Subject: "Hi", Message: "Hello"})
@@ -205,8 +209,101 @@ func TestEmailService_ContactSubject(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	for _, tc := range cases {
 		t.Run(tc.blogTitle+"|"+tc.input, func(t *testing.T) {
-			svc := NewEmailService(&config.EmailConfig{}, tc.blogTitle, logger)
+			svc := NewEmailService(&config.EmailConfig{}, tc.blogTitle, 0, logger)
 			assert.Equal(t, tc.want, svc.contactSubject(tc.input))
 		})
 	}
+}
+
+func TestSMTPBudget(t *testing.T) {
+	for _, tc := range []struct {
+		write, want time.Duration
+	}{
+		{0, smtpTimeout},
+		{15 * time.Second, 10 * time.Second},
+		{60 * time.Second, smtpTimeout},
+		{900 * time.Millisecond, 600 * time.Millisecond},
+	} {
+		assert.Equal(t, tc.want, smtpBudget(tc.write), "write timeout %v", tc.write)
+	}
+}
+
+// A shortened deadline is said once at startup, and only where the form is on.
+func TestNewEmailService_WarnsWhenWriteTimeoutShortensDeadline(t *testing.T) {
+	working := config.EmailConfig{Host: "smtp.example.com", Port: 587, Username: "u", Password: "p", From: "blog@example.com", To: "me@example.com"}
+	for _, tc := range []struct {
+		name  string
+		cfg   config.EmailConfig
+		write time.Duration
+		warn  bool
+	}{
+		{"default write timeout", working, 15 * time.Second, false},
+		{"short write timeout", working, 3 * time.Second, true},
+		{"short write timeout, email off", config.EmailConfig{Port: 587, From: "noreply@yourdomain.com"}, 3 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			svc := NewEmailService(&tc.cfg, testBlogTitle, tc.write, slog.New(slog.NewTextHandler(&buf, nil)))
+			assert.Equal(t, tc.warn, strings.Contains(buf.String(), "SERVER_WRITE_TIMEOUT shortens"), buf.String())
+			if tc.warn {
+				assert.Equal(t, 2*time.Second, svc.smtpTimeout)
+			}
+		})
+	}
+}
+
+// Header bytes are 7-bit: a non-ASCII display name or subject goes out as an
+// RFC 2047 encoded word, and a mail reader decodes it back to the original.
+func TestEmailService_BuildEmailMessage_EncodesNonASCIIHeaders(t *testing.T) {
+	service := newTestEmailService(&config.EmailConfig{})
+	from, to, subject := "Blög <blog@example.com>", "Zoë <owner@example.com>", "[Café] Contact Form: Grüße"
+	raw, err := service.buildEmailMessage(from, to, subject, "<p>Body</p>")
+	require.NoError(t, err)
+
+	head, _, _ := strings.Cut(raw, "\r\n\r\n")
+	for i := 0; i < len(head); i++ {
+		if head[i] >= 0x80 {
+			t.Fatalf("header block carries 8-bit bytes:\n%s", head)
+		}
+	}
+
+	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	require.NoError(t, err)
+	var dec mime.WordDecoder
+	got, err := dec.DecodeHeader(msg.Header.Get("Subject"))
+	require.NoError(t, err)
+	assert.Equal(t, subject, got)
+	for _, h := range []struct{ name, want string }{{"From", "Blög"}, {"To", "Zoë"}} {
+		addr, parseErr := mail.ParseAddress(msg.Header.Get(h.name))
+		require.NoError(t, parseErr, h.name)
+		assert.Equal(t, h.want, addr.Name, h.name)
+	}
+
+	// ASCII values are left exactly as configured.
+	raw, err = service.buildEmailMessage("Blog <blog@example.com>", "owner@example.com", "Hi", "")
+	require.NoError(t, err)
+	assert.Contains(t, raw, "From: Blog <blog@example.com>\r\nTo: owner@example.com\r\nSubject: Hi\r\n")
+}
+
+// RFC 5322 caps a header line at 998 octets. A 100-character CJK subject (the
+// contact form's maximum) encodes to more than that on one line, so encoded
+// words fold onto continuation lines.
+func TestEmailService_BuildEmailMessage_FoldsLongEncodedHeaders(t *testing.T) {
+	service := newTestEmailService(&config.EmailConfig{})
+	subject := service.contactSubject(strings.Repeat("漢", 100))
+	raw, err := service.buildEmailMessage("blog@example.com", "owner@example.com", subject, "")
+	require.NoError(t, err)
+
+	head, _, _ := strings.Cut(raw, "\r\n\r\n")
+	for _, line := range strings.Split(head, "\r\n") {
+		if len(line) > 998 {
+			t.Fatalf("header line is %d octets, over 998: %.60s...", len(line), line)
+		}
+	}
+	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	require.NoError(t, err)
+	var dec mime.WordDecoder
+	got, err := dec.DecodeHeader(msg.Header.Get("Subject"))
+	require.NoError(t, err)
+	assert.Equal(t, subject, got)
 }

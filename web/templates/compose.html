@@ -103,6 +103,7 @@
                     id="title"
                     name="title"
                     class="compose-input"
+                    maxlength="500"
                     {{ if eq .mode "page" }}required{{ end }}
                     placeholder="{{ if eq .mode "page" }}Page title{{ else }}Article title{{ end }}"
                     value="{{ if .input }}{{ .input.Title }}{{ end }}"
@@ -116,6 +117,7 @@
                     id="description"
                     name="description"
                     class="compose-input"
+                    maxlength="500"
                     placeholder="A brief description of your post"
                     value="{{ if .input }}{{ .input.Description }}{{ end }}"
                 >

@@ -186,7 +186,7 @@
 
     .auth-gate-submit:hover,
     .login-popover-submit:hover {
-        transform: none;
+        transform: none !important;
     }
 }
 

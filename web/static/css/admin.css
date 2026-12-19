@@ -229,7 +229,7 @@ a.admin-stat-link:hover {
     .admin-action-link:hover,
     .draft-publish-btn:hover,
     a.admin-stat-link:hover {
-        transform: none;
+        transform: none !important;
     }
 }
 

@@ -36,15 +36,17 @@ Everything else has sensible defaults for development.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ARTICLES_PATH` | `./articles` | Directory containing markdown files. |
-| `STATIC_PATH` | *(empty)* | Overlay directory for static assets. When set and the directory exists, each request checks this path first and falls back to embedded assets per file. When unset or missing, all assets serve from the embedded FS. **Overriding a file costs its compression and ETag** — embedded assets ship pre-compressed brotli/gzip variants with a build-version ETag that answers 304, and a shadowed file gets neither (`main.css` measures 6,385 bytes embedded vs 38,725 shadowed). Override only the files you actually change; never point this at a full copy of `web/static`. Set `LOG_LEVEL=debug` to log each overlay hit. Use atomic writes (write to a temp file, then `mv`) for in-place updates to avoid serving partial content. |
+| `STATIC_PATH` | *(empty)* | Overlay directory for static assets. When set and the directory exists, each request checks this path first and falls back to embedded assets per file. When unset or missing, all assets serve from the embedded FS. **Overriding a file costs its compression and ETag** — embedded assets ship pre-compressed brotli/gzip variants with a build-version ETag that answers 304, and a shadowed file gets neither (`main.css` measures 6,385 bytes embedded vs 38,725 shadowed). Override only the files you actually change; never point this at a full copy of `web/static`. Set `LOG_LEVEL=debug` to log each overlay hit. Use atomic writes (write to a temp file, then `mv`) for in-place updates to avoid serving partial content. Only asset files are served from it (`.css`, `.js`, `.txt`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`, `.ico`), each with a fixed type, and never on a path with a segment starting with `.`. Any file of those types under it is public, so point it at a directory holding only the assets you override. |
+| `FONT_PRELOAD_URL` | `/static/fonts/inter/inter-latin.woff2` | Body font the `<head>` preloads. If you swap the font through a `STATIC_PATH` `fonts.css`, point this at the new file, or the page preloads a font it never renders. Set it empty to disable the preload. Startup warns when the URL does not resolve. |
 | `TEMPLATES_PATH` | *(empty)* | HTML templates directory. **Replace mode, not overlay** — if the directory contains any `*.html`, it must provide *every* template; embedded templates are not consulted for the gaps, so a version that adds a template will fail to render against a stale directory. Falls back to embedded when unset or when the directory holds no `*.html`. |
 
 ## Upload
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UPLOAD_PATH` | `./uploads` | Directory for slug-scoped file uploads. Created at startup if missing. |
+| `UPLOAD_PATH` | `./uploads` | Directory for slug-scoped file uploads. Created at startup if missing. Files are served as found, symlinks followed: keep it writable by markgo only, and apart from `STATIC_PATH`: unless `ORPHAN_SWEEP_DISABLED=true`, startup deletes files in `<UPLOAD_PATH>/<slug>/` that no article references. |
 | `UPLOAD_MAX_SIZE` | `10485760` | Maximum upload file size in bytes (default 10MB, max 100MB). |
+| `ORPHAN_SWEEP_DISABLED` | `false` | Once per startup markgo removes files under `<UPLOAD_PATH>/<slug>/` that no article references (banner or body). Set `true` if you manage files in the uploads tree yourself. |
 
 ## Blog
 
@@ -57,7 +59,7 @@ Everything else has sensible defaults for development.
 | `BLOG_AUTHOR_EMAIL` | *(empty)* | Author email for feeds; also the default `EMAIL_TO`. |
 | `BLOG_LANGUAGE` | `en` | ISO 639-1 code (e.g., `en`, `en-US`, `fr`). |
 | `BLOG_THEME` | `default` | Color theme name. |
-| `BLOG_STYLE` | `minimal` | CSS style theme: `minimal`, `editorial`, or `bold`. |
+| `BLOG_STYLE` | `minimal` | Style theme. `minimal` ships; any other name loads `<STATIC_PATH>/css/themes/<name>.css`. The theme loads after every other stylesheet. |
 | `BLOG_POSTS_PER_PAGE` | `10` | Items per page in listings (1-100). |
 
 ## About Page
@@ -75,6 +77,9 @@ All fields are optional. The about page adapts to what's configured.
 | `ABOUT_LINKEDIN` | *(empty)* | Full LinkedIn profile URL. |
 | `ABOUT_MASTODON` | *(empty)* | Full Mastodon profile URL. |
 | `ABOUT_WEBSITE` | *(empty)* | Personal website URL. |
+| `ABOUT_REACH_HEADING` | `Reach out` | Heading of the contact section on /about. |
+| `ABOUT_EMAIL_HEADING` | `Email` | Heading above the email link on /about. |
+| `ABOUT_EMAIL_INTRO` | `Or drop a line directly.` | Line introducing the email link on /about. |
 
 ## Branding
 
@@ -117,7 +122,7 @@ Drop your SVG at `<STATIC_PATH>/img/brand-logo.svg`. markgo reads it at startup 
 | `<STATIC_PATH>/img/og-default.png` | Default Open Graph card |
 | `<STATIC_PATH>/img/og-article-default.png` | Per-article OG fallback |
 | `<STATIC_PATH>/fonts/...` | Custom web fonts (referenced via `@font-face` in CSS) |
-| `<STATIC_PATH>/css/<BLOG_STYLE>.css` | Custom theme stylesheet (any `BLOG_STYLE` name accepted) |
+| `<STATIC_PATH>/css/themes/<BLOG_STYLE>.css` | Custom theme stylesheet (any `BLOG_STYLE` name accepted) |
 | `<STATIC_PATH>/sw.js` | Custom service worker — operator owns their `CACHE_VERSION` and bypasses the build-version auto-bump (see [Service worker cache version](#service-worker-cache-version-v3170)) |
 
 ### Service worker cache version (v3.17.0+)
@@ -213,6 +218,11 @@ Defaults are environment-aware: development allows 3000 general requests, produc
 | `RATE_LIMIT_GENERAL_WINDOW` | `900s` | Time window (15 minutes). |
 | `RATE_LIMIT_CONTACT_REQUESTS` | `5` | Contact form submissions per window. |
 | `RATE_LIMIT_CONTACT_WINDOW` | `3600s` | Time window (1 hour). |
+| `RATE_LIMIT_UPLOAD_REQUESTS` | `20` | Uploads per window (signed-in compose only). |
+| `RATE_LIMIT_UPLOAD_WINDOW` | `300s` | Time window (5 minutes). |
+| `RATE_LIMIT_LOGIN_REQUESTS` | `5` | Login attempts per window. |
+| `RATE_LIMIT_LOGIN_WINDOW` | `900s` | Time window (15 minutes). |
+| `TRUSTED_PROXIES` | *(empty)* | Comma-separated CIDRs or IPs of every proxy in front of markgo. Unset, loopback is trusted, so a same-host proxy needs nothing. An off-host proxy must be listed, or every visitor shares the proxy's limit. A malformed entry fails startup. |
 
 Sliding window per IP. Static assets are excluded from rate limiting.
 
@@ -227,7 +237,7 @@ Sliding window per IP. Static assets are excluded from rate limiting.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SERVER_READ_TIMEOUT` | `15s` | Max time to read the full request. |
-| `SERVER_WRITE_TIMEOUT` | `15s` | Max time to write the response. |
+| `SERVER_WRITE_TIMEOUT` | `15s` | Max time to write the response. The contact form gives its mail server two-thirds of it, at most 10s. |
 | `SERVER_IDLE_TIMEOUT` | `60s` | Max time waiting for next request (keep-alive). |
 | `SHUTDOWN_TIMEOUT` | `30s` | Deadline for graceful shutdown of in-flight HTTP requests on `SIGTERM`/`SIGINT`. Lower values speed up rolling restarts but may abort longer requests; higher values give in-flight work more time. Internal cleanup (sessions, rate-limiters, templates) always runs, regardless of whether the deadline is hit. |
 

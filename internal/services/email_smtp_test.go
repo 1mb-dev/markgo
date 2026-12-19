@@ -210,3 +210,69 @@ func authServer(got chan<- string, answerQuit bool) func(net.Conn) {
 		}
 	}
 }
+
+// scriptedServer greets, advertises ehlo, and records every command it gets.
+// STARTTLS is answered 220 and then the socket is closed: the handshake fails.
+func scriptedServer(ehlo []string, cmds chan<- string) func(net.Conn) {
+	return func(c net.Conn) {
+		defer close(cmds)
+		r := bufio.NewReader(c)
+		reply := func(s string) { _, _ = c.Write([]byte(s + "\r\n")) }
+		reply("220 fake")
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			cmd := strings.ToUpper(strings.Fields(line)[0])
+			cmds <- cmd
+			switch cmd {
+			case "EHLO":
+				for i, ext := range ehlo {
+					sep := "-"
+					if i == len(ehlo)-1 {
+						sep = " "
+					}
+					reply("250" + sep + ext)
+				}
+			case "STARTTLS":
+				reply("220 go ahead")
+				return
+			case "QUIT":
+				reply("221 bye")
+				return
+			default:
+				reply("250 ok")
+			}
+		}
+	}
+}
+
+func commandsSeen(cmds <-chan string) []string {
+	var seen []string
+	for c := range cmds {
+		seen = append(seen, c)
+	}
+	return seen
+}
+
+// An offered STARTTLS runs before anything else, and a failed handshake ends
+// the send: credentials, envelope and message never go in the clear.
+func TestSendContactMessage_OfferedSTARTTLSComesFirst(t *testing.T) {
+	cmds := make(chan string, 16)
+	port := fakeSMTP(t, "127.0.0.1:0", scriptedServer([]string{"fake", "STARTTLS", "AUTH PLAIN"}, cmds))
+
+	require.Error(t, sendWithin(t, smtpTestService("127.0.0.1", port, 2*time.Second), 3*time.Second))
+	assert.Equal(t, []string{"EHLO", "STARTTLS"}, commandsSeen(cmds))
+}
+
+// Credentials are configured but the server offers no AUTH: refuse rather than
+// send unauthenticated, which a relay would reject later or accept as spam.
+func TestSendContactMessage_NoAUTHAdvertisedRefuses(t *testing.T) {
+	cmds := make(chan string, 16)
+	port := fakeSMTP(t, "127.0.0.1:0", scriptedServer([]string{"fake"}, cmds))
+
+	err := sendWithin(t, smtpTestService("127.0.0.1", port, 2*time.Second), 3*time.Second)
+	require.ErrorContains(t, err, "doesn't support AUTH")
+	assert.NotContains(t, commandsSeen(cmds), "MAIL")
+}

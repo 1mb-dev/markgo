@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -57,6 +58,56 @@ type Input struct {
 	Slug string `json:"slug"`
 }
 
+// Frontmatter text limits, in characters. Content has none of its own: the
+// body cap on every compose route already bounds it.
+const (
+	MaxTitleLength       = 500
+	MaxDescriptionLength = 500
+)
+
+// LengthError is a field over its limit. It is an apperrors.ErrValidation, and
+// its message is fit to show the operator.
+type LengthError struct {
+	Field string
+	Max   int
+}
+
+func (e *LengthError) Error() string {
+	return fmt.Sprintf("%s is longer than %d characters", e.Field, e.Max)
+}
+
+func (e *LengthError) Unwrap() error { return apperrors.ErrValidation }
+
+func checkLengths(input *Input) error {
+	for _, f := range []struct {
+		name, value string
+		limit       int
+	}{
+		{"title", input.Title, MaxTitleLength},
+		{"description", input.Description, MaxDescriptionLength},
+	} {
+		if utf8.RuneCountInString(f.value) > f.limit {
+			return &LengthError{Field: f.name, Max: f.limit}
+		}
+	}
+	return nil
+}
+
+// checkChangedLengths rejects a field only when it grows past both its limit
+// and its stored value. A hand-written value over a limit must round-trip, and
+// it comes back altered: publishing a draft or answering an AMA passes it as
+// stored, but an edit form's text input strips its newlines.
+func checkChangedLengths(input *Input, stored map[string]any) error {
+	grown := *input
+	if utf8.RuneCountInString(grown.Title) <= utf8.RuneCountInString(stringFieldOr(stored, "title", "")) {
+		grown.Title = ""
+	}
+	if utf8.RuneCountInString(grown.Description) <= utf8.RuneCountInString(stringFieldOr(stored, "description", "")) {
+		grown.Description = ""
+	}
+	return checkLengths(&grown)
+}
+
 // CreatePost creates a new markdown post file from compose input.
 // Returns the generated slug.
 //
@@ -65,6 +116,9 @@ type Input struct {
 // All other types derive their slug from title or fall back to a
 // timestamp-prefixed slug.
 func (s *Service) CreatePost(input *Input) (string, error) {
+	if err := checkLengths(input); err != nil {
+		return "", err
+	}
 	now := time.Now()
 
 	var slug string
@@ -86,7 +140,7 @@ func (s *Service) CreatePost(input *Input) (string, error) {
 		// Title field). Prefix reflects content type so `ls articles/`
 		// reveals intent at a glance.
 		if input.Title != "" {
-			slug = slugutil.Generate(input.Title)
+			slug = slugutil.FromTitle(input.Title)
 		}
 		if slug == "" {
 			slug = fmt.Sprintf("%s-%d", slugPrefixFor(input.Type), now.UnixMilli())
@@ -260,6 +314,10 @@ func (s *Service) UpdateArticle(slug string, input *Input) (prevBanner string, e
 	var fm map[string]any
 	if unmarshalErr := yaml.Unmarshal([]byte(parts[1]), &fm); unmarshalErr != nil {
 		return "", fmt.Errorf("failed to parse frontmatter: %w", unmarshalErr)
+	}
+
+	if lengthErr := checkChangedLengths(input, fm); lengthErr != nil {
+		return "", lengthErr
 	}
 
 	prevBanner = stringFieldOr(fm, "banner", "")

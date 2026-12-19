@@ -20,6 +20,12 @@ import (
 )
 
 var (
+	// blockedExtensions are refused at upload: types a browser or server could
+	// execute. Anything else is accepted on purpose (an operator may share code,
+	// data or config), and is safe to serve only because /uploads serves every
+	// non-image as an attachment with nosniff (IsInlineUpload). The STATIC_PATH
+	// overlay serves only asset types, each with a fixed type (assetTypes in
+	// serve), so an upload reached through it is never typed as a page.
 	blockedExtensions = map[string]bool{
 		".exe": true, ".bat": true, ".cmd": true, ".sh": true,
 		".com": true, ".msi": true, ".dll": true, ".so": true,
@@ -31,10 +37,16 @@ var (
 	}
 	imageExtensions = map[string]bool{
 		".jpg": true, ".jpeg": true, ".png": true, ".gif": true,
-		".webp": true,
+		".webp": true, ".ico": true,
 	}
 	safeFilenameRe = regexp.MustCompile(`[^a-z0-9_-]`)
 )
+
+// IsInlineUpload reports whether /uploads serves a file with this extension
+// inline, as an image. Upload uses the same list to embed it as one.
+func IsInlineUpload(ext string) bool {
+	return imageExtensions[strings.ToLower(ext)]
+}
 
 // sanitizeFilename strips the extension, lowercases, removes unsafe chars,
 // and caps length. Returns "file" if the result is empty.

@@ -167,7 +167,7 @@ MarkGo has two customization layers that work independently:
 
 **Style themes** (`Blog.Style`) — Load an additional CSS file from `web/static/css/themes/` that overrides `--theme-*` variables for typography, spacing, and broader visual personality. Ships with `minimal`. The system is extensible — add a CSS file to `themes/` and set `BLOG_STYLE` to its name. Style themes are structural — they can change the entire feel of the site.
 
-New themes must only set `--theme-*` variables — never override component selectors directly.
+A theme loads after every markgo stylesheet, so its rules win over component rules of equal specificity. Prefer `--theme-*` variables, and restyle a component selector only when no token expresses the change. Reduced-motion overrides carry `!important` (the animation and transition durations in `main.css`, and `transform: none` on markgo's hover effects), so a theme rule cannot bring that motion back unless it is `!important` too.
 
 **Dark mode** — Follows system preference automatically via `@media (prefers-color-scheme: dark)`. Manual toggle stores preference in localStorage as `data-theme`. Dual-selector pattern in `main.css`: system preference applies to `:root:not([data-theme="light"])`, manual toggle applies to `[data-theme="dark"]`.
 

@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1mb-dev/markgo/internal/config"
 	apperrors "github.com/1mb-dev/markgo/internal/errors"
@@ -35,15 +38,25 @@ type EmailService struct {
 	smtpTimeout time.Duration
 }
 
-// smtpTimeout bounds the whole SMTP conversation, dial included. It must stay
-// below SERVER_WRITE_TIMEOUT (default 15s), or the visitor gets a cut connection
-// instead of the error response.
+// smtpTimeout bounds the whole SMTP conversation, dial included: two-thirds of
+// the default SERVER_WRITE_TIMEOUT (15s). smtpBudget shrinks it under a shorter one.
 const smtpTimeout = 10 * time.Second
+
+// smtpBudget keeps the send inside the server's write timeout with a third left
+// for the response: the send is synchronous, and a send that outlives the write
+// deadline cuts the visitor's connection, so they resend and the owner gets two
+// copies. A zero write timeout means none.
+func smtpBudget(writeTimeout time.Duration) time.Duration {
+	if writeTimeout <= 0 {
+		return smtpTimeout
+	}
+	return min(smtpTimeout, writeTimeout*2/3)
+}
 
 // NewEmailService creates a new EmailService instance. blogTitle is the
 // configured Blog.Title; it prefixes subjects so owners see their blog's
-// identity, not the engine name.
-func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Logger) *EmailService {
+// identity, not the engine name. writeTimeout is SERVER_WRITE_TIMEOUT.
+func NewEmailService(cfg *config.EmailConfig, blogTitle string, writeTimeout time.Duration, logger *slog.Logger) *EmailService {
 	var auth smtp.Auth
 	if cfg.Username != "" && cfg.Password != "" {
 		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
@@ -51,6 +64,11 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 	envelopeFrom, envelopeTo, err := cfg.Envelope()
 	if err != nil && (cfg.Host != "" || cfg.Username != "" || cfg.Password != "") {
 		logger.Warn("Contact form disabled: invalid email configuration", "error", err)
+	}
+	budget := smtpBudget(writeTimeout)
+	if err == nil && budget < smtpTimeout {
+		logger.Warn("SERVER_WRITE_TIMEOUT shortens the contact form's mail deadline",
+			"write_timeout", writeTimeout, "smtp_deadline", budget, "default_smtp_deadline", smtpTimeout)
 	}
 
 	return &EmailService{
@@ -63,7 +81,7 @@ func NewEmailService(cfg *config.EmailConfig, blogTitle string, logger *slog.Log
 		envelopeFrom: envelopeFrom,
 		envelopeTo:   envelopeTo,
 
-		smtpTimeout: smtpTimeout,
+		smtpTimeout: budget,
 	}
 }
 
@@ -153,9 +171,9 @@ func (e *EmailService) buildEmailMessage(from, to, subject, body string) (string
 	var msg bytes.Buffer
 
 	// Headers
-	fmt.Fprintf(&msg, "From: %s\r\n", from)
-	fmt.Fprintf(&msg, "To: %s\r\n", to)
-	fmt.Fprintf(&msg, "Subject: %s\r\n", subject)
+	fmt.Fprintf(&msg, "From: %s\r\n", encodeAddressHeader(from))
+	fmt.Fprintf(&msg, "To: %s\r\n", encodeAddressHeader(to))
+	fmt.Fprintf(&msg, "Subject: %s\r\n", encodeTextHeader(subject))
 	msg.WriteString("MIME-Version: 1.0\r\n")
 	msg.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
 	fmt.Fprintf(&msg, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
@@ -165,6 +183,42 @@ func (e *EmailService) buildEmailMessage(from, to, subject, body string) (string
 	msg.WriteString(body)
 
 	return msg.String(), nil
+}
+
+// encodeTextHeader sends a non-ASCII value as RFC 2047 encoded words, since
+// header bytes must be 7-bit. ASCII values go out exactly as given.
+func encodeTextHeader(v string) string {
+	if isASCII(v) {
+		return v
+	}
+	return foldEncodedWords(mime.QEncoding.Encode("utf-8", v))
+}
+
+// encodeAddressHeader encodes a non-ASCII display name and keeps the address.
+func encodeAddressHeader(v string) string {
+	if isASCII(v) {
+		return v
+	}
+	if addr, err := mail.ParseAddress(v); err == nil {
+		return foldEncodedWords(addr.String())
+	}
+	return v
+}
+
+func isASCII(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// foldEncodedWords puts each encoded word on its own line. The mime encoder
+// joins them with a space on one line, which a long subject pushes past the
+// 998-octet header limit; readers ignore the fold between encoded words.
+func foldEncodedWords(v string) string {
+	return strings.ReplaceAll(v, "?= =?", "?=\r\n =?")
 }
 
 func (e *EmailService) generateContactEmailBody(msg *models.ContactMessage) (string, error) {

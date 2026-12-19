@@ -288,7 +288,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .article-edit-link { transition: none; }
-    .article-edit-link:hover { transform: none; }
+    .article-edit-link:hover { transform: none !important; }
 }
 
 /* ==========================================================================

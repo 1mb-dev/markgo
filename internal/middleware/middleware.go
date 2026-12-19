@@ -408,11 +408,15 @@ func Logger(logger *slog.Logger) gin.HandlerFunc {
 
 // DefaultNoCache makes every response revalidate unless its route opts in with
 // PublicMaxAge. Shared caches keep public responses whole, Set-Cookie and error
-// statuses included, and replay them to every visitor.
+// statuses included, and replay them to every visitor. A Set-Cookie adds
+// private, whatever set the value: renderHTML overwrites it after this runs.
 func DefaultNoCache() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-cache")
+		w := &settleWriter{ResponseWriter: c.Writer, rule: privateOnCookie}
+		c.Writer = w
 		c.Next()
+		w.settle() // bodyless responses are written by gin after the chain returns
 	}
 }
 
@@ -424,23 +428,24 @@ func PublicMaxAge(maxAge int) gin.HandlerFunc {
 	value := "public, max-age=" + strconv.Itoa(maxAge)
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", value)
-		w := &publicWriter{ResponseWriter: c.Writer}
+		w := &settleWriter{ResponseWriter: c.Writer, rule: publicUnlessCookieOrError}
 		c.Writer = w
 		c.Next()
-		w.settle() // bodyless responses are written by gin after the chain returns
+		w.settle()
 	}
 }
 
-// publicWriter decides at the first byte, not at WriteHeader: gin's static
-// handler records a 404 up front that the file server then replaces with 200.
-type publicWriter struct {
-	gin.ResponseWriter
-}
-
-func (w *publicWriter) settle() {
-	if w.Written() {
+func privateOnCookie(w gin.ResponseWriter) {
+	if len(w.Header().Values("Set-Cookie")) == 0 {
 		return
 	}
+	cc := w.Header().Get("Cache-Control")
+	if !strings.Contains(cc, "private") && !strings.Contains(cc, "no-store") {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	}
+}
+
+func publicUnlessCookieOrError(w gin.ResponseWriter) {
 	switch {
 	case len(w.Header().Values("Set-Cookie")) > 0:
 		w.Header().Set("Cache-Control", "private, no-cache")
@@ -449,17 +454,31 @@ func (w *publicWriter) settle() {
 	}
 }
 
-func (w *publicWriter) WriteHeaderNow() {
+// settleWriter applies its rule at the first byte, not at WriteHeader: gin's
+// static handler records a 404 up front that the file server then replaces
+// with 200, and a handler may set Cache-Control after the middleware ran.
+type settleWriter struct {
+	gin.ResponseWriter
+	rule func(gin.ResponseWriter)
+}
+
+func (w *settleWriter) settle() {
+	if !w.Written() {
+		w.rule(w.ResponseWriter)
+	}
+}
+
+func (w *settleWriter) WriteHeaderNow() {
 	w.settle()
 	w.ResponseWriter.WriteHeaderNow()
 }
 
-func (w *publicWriter) Write(b []byte) (int, error) {
+func (w *settleWriter) Write(b []byte) (int, error) {
 	w.settle()
 	return w.ResponseWriter.Write(b)
 }
 
-func (w *publicWriter) WriteString(s string) (int, error) {
+func (w *settleWriter) WriteString(s string) (int, error) {
 	w.settle()
 	return w.ResponseWriter.WriteString(s)
 }

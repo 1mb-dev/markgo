@@ -203,7 +203,7 @@ func setupServer(cfg *config.Config, logger *slog.Logger) (*gin.Engine, *middlew
 
 	go runOrphanSweep(cfg, articleService, logger)
 
-	emailService := services.NewEmailService(&cfg.Email, cfg.Blog.Title, logger)
+	emailService := services.NewEmailService(&cfg.Email, cfg.Blog.Title, cfg.Server.WriteTimeout, logger)
 	composeService := compose.NewService(cfg.ArticlesPath, cfg.Blog.Author)
 
 	// Initialize SEO helper (stateless utility)
@@ -394,7 +394,7 @@ func mountStatic(router *gin.Engine, staticSub fs.FS, cfg *config.Config, logger
 	// ETag instead of dropping the whole tree to uncompressed (#128).
 	table := buildPrecompressTable(staticSub, swCacheVersion(constants.AppVersion), logger)
 	staticGroup := router.Group(staticURLPrefix)
-	staticGroup.Use(middleware.PublicMaxAge(publicMaxAge), precompressedStatic(table, overlay))
+	staticGroup.Use(middleware.PublicMaxAge(publicMaxAge), pinStaticType(), precompressedStatic(table, overlay))
 	staticGroup.StaticFS("/", &gin.OnlyFilesFS{FileSystem: staticFS})
 }
 
@@ -489,11 +489,9 @@ func setupRoutes(router *gin.Engine, h *handlers.Router, sessionStore *middlewar
 		uploadsGroup := router.Group("/uploads")
 		uploadsGroup.Use(middleware.PublicMaxAge(publicMaxAge), func(c *gin.Context) {
 			c.Header("X-Content-Type-Options", "nosniff")
-			ext := strings.ToLower(filepath.Ext(c.Request.URL.Path))
-			switch ext {
-			case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".ico":
+			if handlers.IsInlineUpload(filepath.Ext(c.Request.URL.Path)) {
 				c.Header("Content-Disposition", "inline")
-			default:
+			} else {
 				c.Header("Content-Disposition", "attachment")
 			}
 			c.Next()

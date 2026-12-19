@@ -18,6 +18,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -30,7 +32,62 @@ type overlayFS struct {
 }
 
 func newOverlayFS(local, embedded http.FileSystem, logger *slog.Logger) *overlayFS {
-	return &overlayFS{local: local, embedded: embedded, logger: logger}
+	return &overlayFS{local: assetFiles{local}, embedded: embedded, logger: logger}
+}
+
+// assetTypes are the file types /static serves, each with the Content-Type it
+// is sent as: what the embedded tree ships (TestAssetTypes_CoverEmbeddedTree)
+// plus the image and font formats an operator overlays. STATIC_PATH may hold,
+// or reach through a symlink or mount, drafts, uploads or logs, so the
+// operator tree serves no other type (assetFiles), and pinStaticType sets the
+// type: Go's MIME table lacks the font types, and an untyped file is typed by
+// its content, so an upload holding HTML would be served as a page.
+var assetTypes = map[string]string{
+	".css":   "text/css; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".txt":   "text/plain; charset=utf-8",
+	".woff":  "font/woff",
+	".woff2": "font/woff2",
+	".ttf":   "font/ttf",
+	".otf":   "font/otf",
+	".png":   "image/png",
+	".jpg":   "image/jpeg",
+	".jpeg":  "image/jpeg",
+	".gif":   "image/gif",
+	".webp":  "image/webp",
+	".avif":  "image/avif",
+	".svg":   "image/svg+xml",
+	".ico":   "image/vnd.microsoft.icon",
+}
+
+// pinStaticType sets the Content-Type of every /static response for an asset
+// type before the file server runs, which then never sniffs one.
+func pinStaticType() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if ct, ok := assetTypes[strings.ToLower(path.Ext(c.Request.URL.Path))]; ok {
+			c.Header("Content-Type", ct)
+		}
+		c.Next()
+	}
+}
+
+// assetFiles serves from the operator tree only asset files (assetTypes)
+// on paths with no segment starting with ".": STATIC_PATH set to a project
+// root would otherwise serve .env, .git, drafts and uploads. Hidden paths read
+// as absent, so they fall through to the embedded tree.
+type assetFiles struct{ http.FileSystem }
+
+func (a assetFiles) Open(name string) (http.File, error) {
+	clean := path.Clean("/" + name)
+	for _, seg := range strings.Split(clean, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return nil, fs.ErrNotExist
+		}
+	}
+	if _, ok := assetTypes[strings.ToLower(path.Ext(clean))]; !ok {
+		return nil, fs.ErrNotExist
+	}
+	return a.FileSystem.Open(name)
 }
 
 // Open returns the local file if present, otherwise the embedded file.

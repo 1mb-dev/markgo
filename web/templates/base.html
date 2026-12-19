@@ -38,10 +38,10 @@
     {{ $bannerSrc := .article.BannerSrc }}
     {{ if $bannerSrc }}
     <meta property="og:image" content="{{ if hasPrefix $bannerSrc "http" }}{{ $bannerSrc }}{{ else }}{{ .config.BaseURL }}{{ $bannerSrc }}{{ end }}">
-    <meta property="og:image:alt" content="{{ if .article.BannerAlt }}{{ .article.BannerAlt }}{{ else }}{{ .article.Title }} - {{ .config.Blog.Title }}{{ end }}">
+    <meta property="og:image:alt" content="{{ if .article.BannerAlt }}{{ .article.BannerAlt }}{{ else }}{{ .article.DisplayTitle }} - {{ .config.Blog.Title }}{{ end }}">
     {{ else }}
     <meta property="og:image" content="{{ .config.BaseURL }}/static/img/og-article-default.png">
-    <meta property="og:image:alt" content="{{ .article.Title }} - {{ .config.Blog.Title }}">
+    <meta property="og:image:alt" content="{{ .article.DisplayTitle }} - {{ .config.Blog.Title }}">
     {{ end }}
     {{ else }}
     <meta property="og:image" content="{{ .config.BaseURL }}/static/img/og-default.png">
@@ -60,10 +60,10 @@
     {{ $bannerSrc := .article.BannerSrc }}
     {{ if $bannerSrc }}
     <meta name="twitter:image" content="{{ if hasPrefix $bannerSrc "http" }}{{ $bannerSrc }}{{ else }}{{ .config.BaseURL }}{{ $bannerSrc }}{{ end }}">
-    <meta name="twitter:image:alt" content="{{ if .article.BannerAlt }}{{ .article.BannerAlt }}{{ else }}{{ .article.Title }} - {{ .config.Blog.Title }}{{ end }}">
+    <meta name="twitter:image:alt" content="{{ if .article.BannerAlt }}{{ .article.BannerAlt }}{{ else }}{{ .article.DisplayTitle }} - {{ .config.Blog.Title }}{{ end }}">
     {{ else }}
     <meta name="twitter:image" content="{{ .config.BaseURL }}/static/img/og-article-default.png">
-    <meta name="twitter:image:alt" content="{{ .article.Title }} - {{ .config.Blog.Title }}">
+    <meta name="twitter:image:alt" content="{{ .article.DisplayTitle }} - {{ .config.Blog.Title }}">
     {{ end }}
     {{ else }}
     <meta name="twitter:image" content="{{ .config.BaseURL }}/static/img/og-default.png">
@@ -123,7 +123,7 @@
     {{ else }}
         {{/* Fallback Schema.org structured data */}}
         {{ if .article }}
-        <meta itemprop="name" content="{{ .article.Title }}">
+        <meta itemprop="name" content="{{ .article.DisplayTitle }}">
         <meta itemprop="description" content="{{ if .article.Description }}{{ .article.Description }}{{ else }}{{ seoExcerpt .article.Content 160 }}{{ end }}">
         <meta itemprop="image" content="{{ .config.BaseURL }}/static/img/og-article-default.png">
         <meta itemprop="author" content="{{ .config.Blog.Author }}">
@@ -161,7 +161,6 @@
     <link rel="stylesheet" href="/static/css/github-dark.min.css">
     <link rel="stylesheet" href="/static/css/main.css">
     <link rel="stylesheet" href="/static/css/components.css">
-    {{ if .config.Blog.Style }}<link rel="stylesheet" href="/static/css/themes/{{ .config.Blog.Style }}.css">{{ end }}
     <link rel="stylesheet" href="/static/css/cards.css">
     <link rel="stylesheet" href="/static/css/feed.css">
     <link rel="stylesheet" href="/static/css/article.css">
@@ -180,6 +179,8 @@
     <link rel="stylesheet" href="/static/css/login.css">
     <link rel="stylesheet" href="/static/css/bottom-nav.css">
     <link rel="stylesheet" href="/static/css/popovers.css">
+    {{/* Theme last: its rules win over component rules of equal specificity. */}}
+    {{ if .config.Blog.Style }}<link rel="stylesheet" href="/static/css/themes/{{ .config.Blog.Style }}.css">{{ end }}
 
     {{ if .csrf_token }}<meta name="csrf-token" content="{{ .csrf_token }}">{{ end }}
 

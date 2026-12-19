@@ -418,7 +418,7 @@
     }
 
     .compose-submit:hover {
-        transform: none;
+        transform: none !important;
     }
 }
 

@@ -415,8 +415,9 @@ func showHelp() {
 
 // resolveSlug returns the URL slug for a new article: the explicit --slug
 // value when provided, otherwise one derived from the title via the shared
-// slug.Generate. Generate is the same primitive the runtime compose path uses,
-// so a title yields the same slug regardless of creation path (CLI or web).
+// slug.Generate. Compose derives through slug.FromTitle, which equals Generate
+// up to slug.MaxLength and cuts a longer slug where this path errors, so a title
+// the CLI accepts yields the same slug on either path.
 // Both branches pass through slug.Validate; the error is recovery-oriented,
 // pointing at --slug when title derivation produces nothing valid.
 func resolveSlug(slugFlag, title string) (string, error) {

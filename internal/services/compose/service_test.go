@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -754,4 +755,120 @@ func TestLoadUpdateArticle_PreservesQuestion(t *testing.T) {
 		"question must survive an UpdateArticle that does not carry it (preserve-on-empty)")
 	assert.Equal(t, "Plain files win on backup, portability, and forkability.", answered.Content)
 	assert.False(t, answered.Draft)
+}
+
+// Title and description are frontmatter, written verbatim; each is capped in
+// characters, so a limit of multibyte text is still accepted.
+func TestFieldLengthLimits(t *testing.T) {
+	long := strings.Repeat("a", 501)
+	atLimit := strings.Repeat("é", 500)
+	for _, tc := range []struct {
+		name  string
+		input Input
+		field string
+	}{
+		{"title over", Input{Title: long, Content: "body"}, "title"},
+		{"description over", Input{Title: "T", Description: long, Content: "body"}, "description"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			svc := NewService(dir, "Author")
+
+			_, err := svc.CreatePost(&tc.input)
+			require.ErrorIs(t, err, apperrors.ErrValidation)
+			assert.Contains(t, err.Error(), tc.field)
+			files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
+			assert.Empty(t, files, "nothing is written")
+
+			slug, err := svc.CreatePost(&Input{Title: "Existing", Content: "body"})
+			require.NoError(t, err)
+			_, err = svc.UpdateArticle(slug, &tc.input)
+			require.ErrorIs(t, err, apperrors.ErrValidation)
+		})
+	}
+
+	svc := NewService(t.TempDir(), "Author")
+	_, err := svc.CreatePost(&Input{Title: atLimit, Description: atLimit, Content: "body"})
+	require.NoError(t, err)
+}
+
+// A stored value over the limit (a hand-written article) still round-trips:
+// publishing a draft or answering an AMA passes stored fields back unchanged.
+// Only a changed value is held to the limit.
+func TestUpdateArticle_StoredOverLongValueRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("d", 600)
+	body := "---\ntitle: Hand written\ndescription: " + long + "\ndraft: true\n---\n\nBody.\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "2026-01-01-hand-written.md"), []byte(body), 0o600))
+	svc := NewService(dir, "Author")
+
+	input, err := svc.LoadArticle("hand-written")
+	require.NoError(t, err)
+	require.Equal(t, long, input.Description)
+	input.Draft = false
+	_, err = svc.UpdateArticle("hand-written", input)
+	require.NoError(t, err, "publishing must not reject the stored description")
+
+	input.Description = long + "x"
+	_, err = svc.UpdateArticle("hand-written", input)
+	require.ErrorIs(t, err, apperrors.ErrValidation, "a changed over-long description is new input")
+}
+
+// A text input strips newlines from its value, so an edit form posts a stored
+// block-scalar description back without them: that is not new input.
+func TestUpdateArticle_BrowserStrippedBlockScalarRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	line := strings.Repeat("w", 60)
+	var folded, literal strings.Builder
+	for range 10 {
+		folded.WriteString("  " + line + "\n")
+		literal.WriteString("  " + line + "\n")
+	}
+	for _, tc := range []struct{ name, block string }{
+		{"folded", ">\n" + folded.String()},
+		{"literal", "|\n" + literal.String()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			slug := "block-" + tc.name
+			body := "---\ntitle: Block " + tc.name + "\nslug: " + slug + "\ndescription: " + tc.block + "---\n\nBody.\n"
+			require.NoError(t, os.WriteFile(filepath.Join(dir, slug+".md"), []byte(body), 0o600))
+			svc := NewService(dir, "Author")
+
+			stored, err := svc.LoadArticle(slug)
+			require.NoError(t, err)
+			require.Greater(t, utf8.RuneCountInString(stored.Description), MaxDescriptionLength)
+
+			posted := *stored
+			posted.Description = strings.NewReplacer("\r", "", "\n", "").Replace(stored.Description)
+			posted.Content = "Edited body."
+			_, err = svc.UpdateArticle(slug, &posted)
+			require.NoError(t, err, "an edit that only touches the body must save")
+
+			posted.Description = posted.Description[:550]
+			_, err = svc.UpdateArticle(slug, &posted)
+			require.NoError(t, err, "shortened but still over the limit: no longer than the stored value")
+
+			posted.Description = strings.Repeat("y", 700)
+			_, err = svc.UpdateArticle(slug, &posted)
+			require.ErrorIs(t, err, apperrors.ErrValidation, "growing past the stored value and the limit is new input")
+		})
+	}
+}
+
+// A title near MaxTitleLength must create a post: its derived slug names the
+// file, and a filename over the filesystem's 255 bytes fails the write.
+func TestCreatePost_LongTitleSlugFitsFilename(t *testing.T) {
+	dir := t.TempDir()
+	svc := NewService(dir, "Author")
+	title := strings.TrimSpace(strings.Repeat("walking through autumn leaves ", 17)[:MaxTitleLength])
+
+	slug, err := svc.CreatePost(&Input{Title: title, Content: "Body."})
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(slug), 100)
+	assert.True(t, strings.HasPrefix(slug, "walking-through-autumn-leaves-"), slug)
+	assert.False(t, strings.HasSuffix(slug, "-"), slug)
+
+	loaded, err := svc.LoadArticle(slug)
+	require.NoError(t, err)
+	assert.Equal(t, title, loaded.Title)
 }

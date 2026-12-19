@@ -118,12 +118,6 @@ func (h *PostHandler) Page(c *gin.Context) {
 		return
 	}
 	data["canonicalPath"] = article.CanonicalURLFor(art)
-	// Pages live outside the writing graph — breadcrumbs must not pretend
-	// otherwise (the getArticleData default emits Home > Writing > Title).
-	data["breadcrumbs"] = []services.Breadcrumb{
-		{Name: "Home", URL: "/"},
-		{Name: art.Title},
-	}
 
 	h.enhanceTemplateDataWithSEO(data, c.Request.URL.Path)
 	h.renderHTML(c, http.StatusOK, "base.html", data)
@@ -180,11 +174,7 @@ func (h *PostHandler) getArticleData(slug string) (map[string]any, error) {
 	data["description"] = art.Description
 	data["template"] = templateArticle
 	data["canonicalPath"] = article.CanonicalURLFor(art)
-	data["breadcrumbs"] = []services.Breadcrumb{
-		{Name: "Home", URL: "/"},
-		{Name: "Writing", URL: "/writing"},
-		{Name: art.DisplayTitle()},
-	}
+	data["breadcrumbs"] = visibleTrail(articleTrail(art))
 	data["prevArticle"] = prev                        // newer; nil at the newest end
 	data["nextArticle"] = next                        // older; nil at the oldest end
 	data["hasNeighbors"] = prev != nil || next != nil // gates the pager <nav> so it's never rendered empty
